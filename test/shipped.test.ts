@@ -108,4 +108,18 @@ describe("findForbidden", () => {
     expect(findForbidden('type Id = string & { readonly __brand: "Id" };')).toEqual([]);
     expect(findForbidden("disable-model-invocation: true\nModel variants with a discriminant.")).toEqual([]);
   });
+
+  test("reports each forbidden term with its source line and does not treat body keys as frontmatter", () => {
+    expect(findForbidden("---\nname: x\nthinking: high\n---\nmodel: generic\nsubagent_type: Task\n.cursor/skills/a.mdc\n~/.cursor\nreadonly judge\nopenai/gpt-5\nclaude-opus-5")).toEqual([
+      { rule: "model-ref", line: 3, match: "thinking: high" },
+      { rule: "subagent_type", line: 6, match: "subagent_type" },
+      { rule: "mdc", line: 7, match: ".mdc" },
+      { rule: "cursor-dir", line: 7, match: ".cursor/" },
+      { rule: "cursor-home", line: 8, match: "~/.cursor" },
+      { rule: "readonly", line: 9, match: "readonly" },
+      { rule: "model-slug", line: 10, match: "gpt-5" },
+      { rule: "model-ref", line: 10, match: "openai/gpt-5" },
+      { rule: "model-slug", line: 11, match: "claude-opus-5" },
+    ]);
+  });
 });

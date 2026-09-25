@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { gitBlobSha, runSync, type Manifest } from "../scripts/sync.ts";
@@ -75,6 +76,28 @@ describe("runSync write", () => {
     expect(existsSync(join(fx.outDir, "old/SKILL.md"))).toBe(false);
     expect(existsSync(join(fx.outDir, "a/SKILL.md"))).toBe(true);
   });
+
+  test("applies consecutive narrow transforms to the output of the previous edit", () => {
+    const source = "first then second\n";
+    const fx = fixture({ "skills/a/SKILL.md": source });
+    runSync({ vendorDir: fx.vendorDir, outDir: fx.outDir, mode: "write", manifest: manifest({
+      "skills/a/SKILL.md": { action: "transform", blob: blob(source), edits: [
+        { find: "first", replace: "updated", count: 1 },
+        { find: "updated then", replace: "ready for", count: 1 },
+      ] },
+    }) });
+    expect(readFileSync(join(fx.outDir, "a/SKILL.md"), "utf8")).toBe("ready for second\n");
+  });
+
+  test("creates a missing output parent and nested skill directory", () => {
+    const source = "nested\n";
+    const fx = fixture({ "skills/a/deep/SKILL.md": source });
+    const outDir = join(fx.root, "not-yet", "skills");
+    runSync({ vendorDir: fx.vendorDir, outDir, mode: "write", manifest: manifest({
+      "skills/a/deep/SKILL.md": { action: "copy", blob: blob(source) },
+    }) });
+    expect(readFileSync(join(outDir, "a/deep/SKILL.md"), "utf8")).toBe(source);
+  });
 });
 
 describe("runSync fails closed", () => {
@@ -106,6 +129,17 @@ describe("runSync fails closed", () => {
         },
       }),
       /anchor count.*expected 1, found 0/,
+    );
+  });
+
+  test("an anchor mismatch identifies the beginning of a long missing anchor", () => {
+    const longAnchor = `BEGINS-HERE-${"x".repeat(60)}`;
+    expectFailure(
+      { "skills/a/SKILL.md": body },
+      manifest({ "skills/a/SKILL.md": { action: "transform", blob: blob(body), edits: [
+        { find: longAnchor, replace: "replacement", count: 1 },
+      ] } }),
+      /anchor count mismatch for "BEGINS-HERE-/,
     );
   });
 
@@ -157,6 +191,16 @@ describe("runSync fails closed", () => {
     );
   });
 
+  test("reports both missing and unlisted upstream paths before replacing existing output", () => {
+    const fx = fixture({ "skills/new/SKILL.md": "new\n" });
+    mkdirSync(fx.outDir);
+    writeFileSync(join(fx.outDir, "keep.md"), "previous\n");
+    expect(() => runSync({ vendorDir: fx.vendorDir, outDir: fx.outDir, mode: "write", manifest: manifest({
+      "skills/old/SKILL.md": { action: "copy", blob: HELLO_BLOB },
+    }) })).toThrow(/not in manifest: skills\/new\/SKILL\.md.*missing upstream: skills\/old\/SKILL\.md/s);
+    expect(readFileSync(join(fx.outDir, "keep.md"), "utf8")).toBe("previous\n");
+  });
+
   test("on a whole-file rewrite", () => {
     expectFailure(
       { "skills/a/SKILL.md": body },
@@ -178,6 +222,45 @@ describe("runSync fails closed", () => {
       /only files under skills\/ can ship/,
     );
   });
+});
+
+test("vendor script rejects an invalid pin before changing the vendored tree", () => {
+  const script = join(import.meta.dir, "../scripts/vendor.sh");
+  const result = spawnSync("bash", [script, "not-a-full-sha"], { encoding: "utf8" });
+  expect(result.status).toBe(2);
+  expect(result.stderr).toContain("need a full 40-char commit sha");
+  const missing = spawnSync("bash", [script], { encoding: "utf8" });
+  expect(missing.status).not.toBe(0);
+  expect(missing.stderr).toContain("usage: scripts/vendor.sh <commit sha>");
+});
+
+test("sync CLI writes a pinned fixture and check mode detects drift without overwriting it", () => {
+  const root = mkdtempSync(join(tmpdir(), "pstack-cli-"));
+  const source = join(import.meta.dir, "../scripts/sync.ts");
+  const script = join(root, "scripts/sync.ts");
+  const body = "plain upstream\n";
+  mkdirSync(dirname(script), { recursive: true });
+  copyFileSync(source, script);
+  mkdirSync(join(root, "sync"));
+  mkdirSync(join(root, "vendor/pstack/skills/a"), { recursive: true });
+  writeFileSync(join(root, "vendor/pstack/skills/a/SKILL.md"), body);
+  writeFileSync(join(root, "sync/manifest.json"), JSON.stringify(manifest({
+    "skills/a/SKILL.md": { action: "copy", blob: blob(body) },
+  })));
+  const invoke = (...args: string[]) => spawnSync("bun", [script, ...args], { encoding: "utf8" });
+  const write = invoke();
+  expect(write.status, write.stderr).toBe(0);
+  expect(write.stdout).toContain("wrote skills/ from https://example.invalid/plugins@");
+  const output = join(root, "skills/a/SKILL.md");
+  expect(readFileSync(output, "utf8")).toBe(body);
+  const check = invoke("--check");
+  expect(check.status, check.stderr).toBe(0);
+  expect(check.stdout).toContain("checked skills/ from https://example.invalid/plugins@");
+  writeFileSync(output, "local edit\n");
+  const drift = invoke("--check");
+  expect(drift.status).not.toBe(0);
+  expect(drift.stderr).toContain("changed: a/SKILL.md");
+  expect(readFileSync(output, "utf8")).toBe("local edit\n");
 });
 
 describe("runSync check", () => {
@@ -204,5 +287,16 @@ describe("runSync check", () => {
       "skills/a/SKILL.md": { action: "copy", blob: blob(a) },
     }) })).toThrow(/drift.*missing: a\/SKILL\.md.*extra: keep\.md/s);
     expect(readFileSync(join(fx.outDir, "keep.md"), "utf8")).toBe("keep\n");
+  });
+
+  test("reports missing and extra output independently", () => {
+    const a = "a\n";
+    const fx = fixture({ "skills/a/SKILL.md": a });
+    const m = manifest({ "skills/a/SKILL.md": { action: "copy", blob: blob(a) } });
+    expect(() => runSync({ vendorDir: fx.vendorDir, outDir: fx.outDir, mode: "check", manifest: m })).toThrow(/missing: a\/SKILL\.md/);
+    runSync({ vendorDir: fx.vendorDir, outDir: fx.outDir, mode: "write", manifest: m });
+    writeFileSync(join(fx.outDir, "extra.md"), "stale\n");
+    expect(() => runSync({ vendorDir: fx.vendorDir, outDir: fx.outDir, mode: "check", manifest: m })).toThrow(/extra: extra\.md/);
+    expect(readFileSync(join(fx.outDir, "a/SKILL.md"), "utf8")).toBe(a);
   });
 });
