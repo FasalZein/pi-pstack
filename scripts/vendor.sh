@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Replace vendor/pstack with cursor/plugins pstack/ at an exact commit.
 # Usage: scripts/vendor.sh <40-char commit sha>
-# Prints the upstream name-status diff from the current pin to <sha> for bump review.
+# Prints everything bump review needs from the current pin to <sha>: name-status,
+# new blob ids (raw diff), and the full patch. The fetched clone is temporary, so
+# this output is the only record; redirect it to a file for review.
 set -euo pipefail
 
 sha="${1:?usage: scripts/vendor.sh <commit sha>}"
@@ -22,3 +24,9 @@ rsync -a --delete "$work/pstack/" "$root/vendor/pstack/"
 echo "vendored pstack/ at $sha"
 echo "upstream changes since pin $pin (review each against sync/manifest.json):"
 git -C "$work" diff --name-status "$pin" "$sha" -- pstack
+echo
+echo "blob ids (:oldmode newmode oldblob newblob status path):"
+git -C "$work" diff --raw --no-abbrev "$pin" "$sha" -- pstack
+echo
+echo "full upstream diff:"
+git -C "$work" --no-pager diff "$pin" "$sha" -- pstack

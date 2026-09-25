@@ -36,11 +36,14 @@ There is no fuzzy matching. Edits apply in order, each to the output of the prev
 ## Bump review
 
 1. Choose the new upstream commit `<new>`.
-2. Run `scripts/vendor.sh <new>`. It replaces `vendor/pstack/` and prints `git diff --name-status <pin>..<new> -- pstack`.
-3. For every line of that output, decide the disposition:
-   - `A` (added): add a manifest entry (`copy`, `transform`, or `omit` with a reason).
+2. Run `scripts/vendor.sh <new> > /tmp/pstack-bump.txt`. It replaces `vendor/pstack/`. It fetches upstream into a temporary clone and deletes that clone on exit, so the upstream commits are not in this repository. The saved output is the review record. It has three parts, all limited to `pstack/`:
+   - `git diff --name-status <pin>..<new> -- pstack`: one line per changed file.
+   - `git diff --raw --no-abbrev <pin>..<new> -- pstack`: for each changed file, the old and new blob ids (fourth column is the new blob).
+   - `git diff <pin>..<new> -- pstack`: the full upstream patch.
+3. For every name-status line, decide the disposition:
+   - `A` (added): add a manifest entry (`copy`, `transform`, or `omit` with a reason). Set `blob` to the new blob id from the raw section.
    - `D` (deleted): remove the entry.
-   - `M` (modified): read the upstream diff (`git diff <pin>..<new> -- pstack/<path>`). Update `blob` to `git rev-parse <new>:pstack/<path>`. For a `transform`, check every anchor still means the same thing and update `count` if needed. For a `copy`, check the new text still has no Cursor primitive.
+   - `M` (modified): read that file's hunk in the full patch. Set `blob` to the new blob id from the raw section. For a `transform`, check every anchor still means the same thing and update `count` if needed. For a `copy`, check the new text still has no Cursor primitive.
    - `R` (renamed): treat as `D` plus `A`.
 4. Set `upstream.commit` to `<new>`.
 5. Run `bun scripts/sync.ts`, then `bun run check`. Commit `vendor/`, `sync/manifest.json`, and `skills/` together.

@@ -123,7 +123,9 @@ export function runSync({ vendorDir, outDir, manifest, mode }: SyncOptions): voi
   const out = buildOutput(vendorDir, manifest);
   if (mode === "check") return checkOutput(outDir, out);
 
-  // Stage next to outDir, then swap, so a crash never leaves a half-written tree.
+  // Validation runs in buildOutput, so an import error leaves outDir untouched.
+  // The swap is not atomic: an interruption between rmSync and renameSync can
+  // leave outDir absent. Recover with `git checkout skills/` or re-run the import.
   mkdirSync(dirname(resolve(outDir)), { recursive: true });
   const stage = mkdtempSync(join(dirname(resolve(outDir)), ".sync-stage-"));
   for (const [path, bytes] of out) {
