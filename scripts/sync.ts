@@ -46,23 +46,26 @@ function countOccurrences(text: string, find: string): number {
   return n;
 }
 
+function requireExactAnchor(path: string, out: string, { find, count }: Edit): void {
+  if (find.length === 0) throw new Error(`${path}: empty anchor`);
+  if (!Number.isInteger(count) || count < 1) throw new Error(`${path}: anchor count must be a positive integer`);
+  if (find === out) throw new Error(`${path}: whole-file rewrite is not allowed; use narrow anchors`);
+  const found = countOccurrences(out, find);
+  if (found !== count) {
+    throw new Error(`${path}: anchor count mismatch for ${JSON.stringify(find.slice(0, 60))}: expected ${count}, found ${found}`);
+  }
+}
+
 function applyEdits(path: string, text: string, edits: Edit[]): string {
   let out = text;
-  for (const { find, replace, count } of edits) {
-    if (find.length === 0) throw new Error(`${path}: empty anchor`);
-    if (!Number.isInteger(count) || count < 1) throw new Error(`${path}: anchor count must be a positive integer`);
-    if (find === out) throw new Error(`${path}: whole-file rewrite is not allowed; use narrow anchors`);
-    const found = countOccurrences(out, find);
-    if (found !== count) {
-      throw new Error(`${path}: anchor count mismatch for ${JSON.stringify(find.slice(0, 60))}: expected ${count}, found ${found}`);
-    }
-    out = out.split(find).join(replace);
+  for (const edit of edits) {
+    requireExactAnchor(path, out, edit);
+    out = out.split(edit.find).join(edit.replace);
   }
   return out;
 }
 
-/** Builds the shipped tree in memory: relative output path -> bytes. Throws on any mismatch. */
-export function buildOutput(vendorDir: string, manifest: Manifest): Map<string, Buffer> {
+function checkedInventory(vendorDir: string, manifest: Manifest): string[] {
   const upstream = listFiles(vendorDir);
   const listed = Object.keys(manifest.files).sort();
   const unlisted = upstream.filter((p) => !(p in manifest.files));
@@ -76,7 +79,12 @@ export function buildOutput(vendorDir: string, manifest: Manifest): Map<string, 
       ].join("\n"),
     );
   }
+  return listed;
+}
 
+/** Builds the shipped tree in memory: relative output path -> bytes. Throws on any mismatch. */
+export function buildOutput(vendorDir: string, manifest: Manifest): Map<string, Buffer> {
+  const listed = checkedInventory(vendorDir, manifest);
   const out = new Map<string, Buffer>();
   for (const path of listed) {
     const entry = manifest.files[path];
@@ -94,26 +102,26 @@ export function buildOutput(vendorDir: string, manifest: Manifest): Map<string, 
   return out;
 }
 
+function checkOutput(outDir: string, out: Map<string, Buffer>): void {
+  const existing = listFiles(outDir);
+  const missing = [...out.keys()].filter((p) => !existing.includes(p));
+  const extra = existing.filter((p) => !out.has(p));
+  const changed = existing.filter((p) => out.has(p) && !readFileSync(join(outDir, p)).equals(out.get(p)!));
+  if (missing.length || extra.length || changed.length) {
+    throw new Error(
+      [
+        `drift between ${outDir} and a fresh import (run: bun scripts/sync.ts)`,
+        ...changed.map((p) => `  changed: ${p}`),
+        ...missing.map((p) => `  missing: ${p}`),
+        ...extra.map((p) => `  extra: ${p}`),
+      ].join("\n"),
+    );
+  }
+}
+
 export function runSync({ vendorDir, outDir, manifest, mode }: SyncOptions): void {
   const out = buildOutput(vendorDir, manifest);
-
-  if (mode === "check") {
-    const existing = listFiles(outDir);
-    const missing = [...out.keys()].filter((p) => !existing.includes(p));
-    const extra = existing.filter((p) => !out.has(p));
-    const changed = existing.filter((p) => out.has(p) && !readFileSync(join(outDir, p)).equals(out.get(p)!));
-    if (missing.length || extra.length || changed.length) {
-      throw new Error(
-        [
-          `drift between ${outDir} and a fresh import (run: bun scripts/sync.ts)`,
-          ...changed.map((p) => `  changed: ${p}`),
-          ...missing.map((p) => `  missing: ${p}`),
-          ...extra.map((p) => `  extra: ${p}`),
-        ].join("\n"),
-      );
-    }
-    return;
-  }
+  if (mode === "check") return checkOutput(outDir, out);
 
   // Stage next to outDir, then swap, so a crash never leaves a half-written tree.
   mkdirSync(dirname(resolve(outDir)), { recursive: true });

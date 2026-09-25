@@ -124,6 +124,20 @@ describe("runSync fails closed", () => {
     );
   });
 
+  test("rejects an empty anchor and a non-positive count before writing", () => {
+    for (const [find, count, message] of [
+      ["", 1, /empty anchor/],
+      ["anchor", 0, /anchor count must be a positive integer/],
+      ["anchor", 1.5, /anchor count must be a positive integer/],
+    ] as const) {
+      expectFailure(
+        { "skills/a/SKILL.md": body },
+        manifest({ "skills/a/SKILL.md": { action: "transform", blob: blob(body), edits: [{ find, replace: "x", count }] } }),
+        message,
+      );
+    }
+  });
+
   test("when an upstream file has no manifest entry", () => {
     expectFailure(
       { "skills/a/SKILL.md": body, "skills/new/SKILL.md": "new\n" },
@@ -179,5 +193,16 @@ describe("runSync check", () => {
     expect(() => runSync({ vendorDir: fx.vendorDir, outDir: fx.outDir, mode: "check", manifest: m })).toThrow(
       /drift.*changed: a\/SKILL\.md.*extra: extra\.md/s,
     );
+  });
+
+  test("reports missing output without changing the existing tree", () => {
+    const a = "a\n";
+    const fx = fixture({ "skills/a/SKILL.md": a });
+    mkdirSync(fx.outDir);
+    writeFileSync(join(fx.outDir, "keep.md"), "keep\n");
+    expect(() => runSync({ vendorDir: fx.vendorDir, outDir: fx.outDir, mode: "check", manifest: manifest({
+      "skills/a/SKILL.md": { action: "copy", blob: blob(a) },
+    }) })).toThrow(/drift.*missing: a\/SKILL\.md.*extra: keep\.md/s);
+    expect(readFileSync(join(fx.outDir, "keep.md"), "utf8")).toBe("keep\n");
   });
 });
