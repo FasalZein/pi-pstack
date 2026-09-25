@@ -6,4 +6,8 @@ Subagent package: this repo targets **edxeth/pi-subagents** (`https://github.com
 
 Status: spec in issue #1. Nothing is ported yet.
 
+## Trials
+
+Every map change runs as a paired trial on real past briefs before it lands. See [`trials/README.md`](trials/README.md) for the procedure and `trials/records/ticket-3/` for an example.
+
 Upstream license: MIT, Copyright (c) 2026 Lauren Tan.
