@@ -1,0 +1,48 @@
+# Syncing upstream pstack
+
+Upstream is `https://github.com/cursor/plugins`, path `pstack/`, MIT, Copyright (c) 2026 Lauren Tan.
+The pin is `upstream.commit` in `sync/manifest.json`. Current pin: `fadd23794c0075468eb8964b0fd93e06e09486ad`.
+
+## Layout
+
+- `vendor/pstack/` is an exact copy of upstream `pstack/` at the pin (all files, including `LICENSE`). Do not edit it by hand.
+- `sync/manifest.json` has one entry for every file in `vendor/pstack/`:
+  - `copy`: ship the file unchanged under `skills/`.
+  - `transform`: ship the file after exact literal edits. Each edit has `find`, `replace`, and `count` (the exact number of occurrences upstream).
+  - `omit`: do not ship. `reason` says why.
+  - Every entry has `blob`: the git blob id of the upstream file at the pin (`git rev-parse <pin>:pstack/<path>`).
+- `skills/` is generated. Do not edit it by hand.
+
+## Commands
+
+- `bun scripts/sync.ts` regenerates `skills/` from `vendor/pstack/` and the manifest.
+- `bun scripts/sync.ts --check` fails when `skills/` differs from a fresh import.
+- `bun test` runs the importer tests and the shipped-skill checks (`test/`).
+
+## What fails the import
+
+The importer stops before it writes anything when:
+
+- a file in `vendor/pstack/` has no manifest entry, or a manifest entry has no file (inventory mismatch);
+- a vendored file's blob id differs from the manifest `blob`;
+- an edit `find` occurs a different number of times than its `count`;
+- an edit `find` is the whole file (whole-file rewrites lost behavior in aaalexliu/pstack-pi `0a6f170`; use narrow anchors);
+- a `copy` or `transform` entry is outside `skills/`.
+
+There is no fuzzy matching. Edits apply in order, each to the output of the previous edit.
+
+`test/shipped.test.ts` also rejects Cursor primitives and model references in `skills/`: `subagent_type`, `readonly` (TypeScript `readonly name:` and `readonly T[]` are allowed), `.mdc`, `~/.cursor`, workspace `.cursor/` paths, Cursor model slugs, `provider/model` refs, and `model:` frontmatter. A shipped skill never picks a model; the running agent's roster entry owns it.
+
+## Bump review
+
+1. Choose the new upstream commit `<new>`.
+2. Run `scripts/vendor.sh <new>`. It replaces `vendor/pstack/` and prints `git diff --name-status <pin>..<new> -- pstack`.
+3. For every line of that output, decide the disposition:
+   - `A` (added): add a manifest entry (`copy`, `transform`, or `omit` with a reason).
+   - `D` (deleted): remove the entry.
+   - `M` (modified): read the upstream diff (`git diff <pin>..<new> -- pstack/<path>`). Update `blob` to `git rev-parse <new>:pstack/<path>`. For a `transform`, check every anchor still means the same thing and update `count` if needed. For a `copy`, check the new text still has no Cursor primitive.
+   - `R` (renamed): treat as `D` plus `A`.
+4. Set `upstream.commit` to `<new>`.
+5. Run `bun scripts/sync.ts`, then `bun run check`. Commit `vendor/`, `sync/manifest.json`, and `skills/` together.
+
+Do not refresh all blobs in bulk. A blob changes only after its file was reviewed.

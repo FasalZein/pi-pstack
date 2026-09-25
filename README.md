@@ -7,3 +7,11 @@ Subagent package: this repo targets **edxeth/pi-subagents** (`https://github.com
 Status: spec in issue #1. Nothing is ported yet.
 
 Upstream license: MIT, Copyright (c) 2026 Lauren Tan.
+
+## Shipped skills and sync
+
+`skills/` holds 25 plain upstream skills, byte-identical to `cursor/plugins` `pstack/` at `fadd23794c0075468eb8964b0fd93e06e09486ad` (vendored in `vendor/pstack/`, with its `LICENSE`). Upstream `tdd` and `teach` are not shipped, so they do not replace installed skills with the same names. Cursor-bound skills are not shipped yet.
+
+Install one skill: `bunx skills add FasalZein/pi-pstack --skill <name> -g`.
+
+Sync rules and bump review: [SYNCING.md](SYNCING.md). Check: `bun run check`.

@@ -1,0 +1,9 @@
+{
+  "name": "pi-pstack",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync": "bun scripts/sync.ts",
+    "check": "bun scripts/sync.ts --check && bun test"
+  }
+}

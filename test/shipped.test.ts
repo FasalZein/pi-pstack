@@ -1,0 +1,111 @@
+import { describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { findForbidden, type Rule } from "../scripts/forbidden.ts";
+import { runSync, type Manifest } from "../scripts/sync.ts";
+
+const root = resolve(import.meta.dir, "..");
+const manifest: Manifest = JSON.parse(readFileSync(join(root, "sync/manifest.json"), "utf8"));
+const vendorDir = join(root, "vendor", manifest.upstream.path);
+const skillsDir = join(root, "skills");
+
+// Expected sets come from ticket #2 and spec #1, not from the manifest.
+// Plain = upstream skills with no Cursor primitive (28 at the pin).
+const PLAIN = [
+  "bro", "tdd", "technical-writing", "typescript-best-practices", "unslop",
+  "principle-attack-the-premise", "principle-boundary-discipline", "principle-build-the-lever",
+  "principle-encode-lessons-in-structure", "principle-exhaust-the-design-space", "principle-experience-first",
+  "principle-fix-root-causes", "principle-foundational-thinking", "principle-guard-the-context-window",
+  "principle-laziness-protocol", "principle-make-operations-idempotent",
+  "principle-migrate-callers-then-delete-legacy-apis", "principle-minimize-reader-load",
+  "principle-model-the-domain", "principle-never-block-on-the-human", "principle-outcome-oriented-execution",
+  "principle-prove-it-works", "principle-redesign-from-first-principles",
+  "principle-separate-before-serializing-shared-state", "principle-sequence-verifiable-units",
+  "principle-subtract-before-you-add", "principle-test-behavior-not-implementation",
+  "principle-type-system-discipline",
+];
+// Installed-name collisions (mattpocock tdd, teach) and the spec's "Not assigned" list.
+const NEVER_SHIP = [
+  "tdd", "teach", "poteto-mode", "setup-pstack", "make-bot-ui", "no-comments", "recall", "reflect",
+  "automate-me", "principle-model-the-domain", "principle-never-block-on-the-human",
+];
+const PINNED_COMMIT = "fadd23794c0075468eb8964b0fd93e06e09486ad";
+
+const dirs = (dir: string) =>
+  readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
+const files = (dir: string) =>
+  readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((d) => d.isFile())
+    .map((d) => join(d.parentPath, d.name));
+
+describe("manifest", () => {
+  test("pins cursor/plugins pstack at the agreed commit", () => {
+    expect(manifest.upstream).toEqual({ repo: "https://github.com/cursor/plugins", path: "pstack", commit: PINNED_COMMIT });
+  });
+
+  test("committed skills/ equals a fresh fail-closed import of vendor/", () => {
+    expect(() => runSync({ vendorDir, outDir: skillsDir, manifest, mode: "check" })).not.toThrow();
+  });
+
+  test("every transform records an expected blob and positive occurrence counts", () => {
+    for (const [path, entry] of Object.entries(manifest.files)) {
+      expect(entry.blob, path).toMatch(/^[0-9a-f]{40}$/);
+      if (entry.action === "transform") {
+        expect(entry.edits.length, path).toBeGreaterThan(0);
+        for (const edit of entry.edits) expect(edit.count, path).toBeGreaterThan(0);
+      }
+    }
+  });
+});
+
+describe("shipped skills", () => {
+  const shipped = dirs(skillsDir);
+
+  test("are the plain skills minus collisions and unassigned skills", () => {
+    const expected = PLAIN.filter((s) => !NEVER_SHIP.includes(s)).sort();
+    expect(expected.length).toBe(25);
+    expect(shipped).toEqual(expected);
+  });
+
+  test("keep upstream text byte for byte", () => {
+    for (const name of shipped) {
+      for (const file of files(join(skillsDir, name))) {
+        const rel = file.slice(skillsDir.length + 1);
+        expect(manifest.files[`skills/${rel}`]?.action, rel).toBe("copy");
+        expect(readFileSync(file).equals(readFileSync(join(vendorDir, "skills", rel))), rel).toBe(true);
+      }
+    }
+  });
+
+  test("contain no Cursor primitive or model reference", () => {
+    const hits = files(skillsDir).flatMap((f) =>
+      findForbidden(readFileSync(f, "utf8")).map((h) => `${f.slice(root.length + 1)}:${h.line} ${h.rule} ${h.match}`),
+    );
+    expect(hits).toEqual([]);
+  });
+});
+
+describe("findForbidden", () => {
+  // Real upstream text at the pin: each rule must catch the Cursor-bound skills it exists for.
+  const upstream = (skill: string) => readFileSync(join(vendorDir, "skills", skill, "SKILL.md"), "utf8");
+  const rulesIn = (text: string) => new Set(findForbidden(text).map((h) => h.rule));
+
+  test.each<[string, Rule[]]>([
+    ["how", ["subagent_type", "readonly", "mdc", "model-slug"]],
+    ["interrogate", ["subagent_type", "readonly", "mdc", "cursor-home", "model-slug"]],
+    ["setup-pstack", ["mdc", "cursor-home", "model-slug"]],
+  ])("flags upstream %s", (skill, rules) => {
+    const found = rulesIn(upstream(skill));
+    for (const rule of rules) expect(found.has(rule), `${skill}: ${rule}`).toBe(true);
+  });
+
+  test("flags provider/model refs and frontmatter model keys", () => {
+    expect(rulesIn("use anthropic/claude-opus-5-5 here")).toContain("model-ref");
+    expect(rulesIn("---\nname: x\nmodel: cpa/gpt-6-sol\n---\n")).toContain("model-ref");
+  });
+
+  test("allows TypeScript readonly and generic prose", () => {
+    expect(findForbidden('type Id = string & { readonly __brand: "Id" };')).toEqual([]);
+    expect(findForbidden("disable-model-invocation: true\nModel variants with a discriminant.")).toEqual([]);
+  });
+});

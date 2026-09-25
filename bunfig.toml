@@ -1,0 +1,4 @@
+# Keep `bun test` out of vendor/: upstream poteto-mode ships its own tests, and running them
+# auto-installs node_modules into the vendored snapshot, which breaks the inventory check.
+[test]
+root = "./test"
