@@ -14,7 +14,7 @@ Upstream license: MIT, Copyright (c) 2026 Lauren Tan.
 
 ## Shipped skills and sync
 
-`skills/` holds 25 plain upstream skills, byte-identical to `cursor/plugins` `pstack/` at `fadd23794c0075468eb8964b0fd93e06e09486ad` (vendored in `vendor/pstack/`, with its `LICENSE`). Upstream `tdd` and `teach` are not shipped, so they do not replace installed skills with the same names. Cursor-bound skills are not shipped yet.
+`skills/` holds 32 upstream skills, byte-identical to `cursor/plugins` `pstack/` at `c742dd61706fbacc1b95f1a20b7b988cf096ce6c` (vendored in `vendor/pstack/`, with its `LICENSE`): 25 plain skills from the first pin; `benchmark-checklist`, `correct`, `in-your-own-words`, and `principle-explain-the-number`; and the formal verification skills `create-formal-verification-skill`, `maintain-formal-verification-skill`, and `statechart`. `statechart` runs `scripts/statechart` with Node 22.18 or later, Bun 1.1.5 or later, or Deno 2; its first run installs TLC and Java with mise. Its upstream test suite is not shipped. Upstream `tdd` and `teach` are not shipped, so they do not replace installed skills with the same names. Cursor-bound skills are not shipped yet.
 
 Install one skill: `bunx skills add FasalZein/pi-pstack --skill <name> -g`.
 

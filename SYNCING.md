@@ -1,7 +1,7 @@
 # Syncing upstream pstack
 
 Upstream is `https://github.com/cursor/plugins`, path `pstack/`, MIT, Copyright (c) 2026 Lauren Tan.
-The pin is `upstream.commit` in `sync/manifest.json`. Current pin: `fadd23794c0075468eb8964b0fd93e06e09486ad`.
+The pin is `upstream.commit` in `sync/manifest.json`. Current pin: `c742dd61706fbacc1b95f1a20b7b988cf096ce6c`.
 
 ## Layout
 
@@ -11,7 +11,7 @@ The pin is `upstream.commit` in `sync/manifest.json`. Current pin: `fadd23794c00
   - `transform`: ship the file after exact literal edits. Each edit has `find`, `replace`, and `count` (the exact number of occurrences upstream).
   - `omit`: do not ship. `reason` says why.
   - Every entry has `blob`: the git blob id of the upstream file at the pin (`git rev-parse <pin>:pstack/<path>`).
-- `skills/` is generated. Do not edit it by hand.
+- `skills/` is generated. Do not edit it by hand. A shipped file is executable (mode 755) when its vendored file is executable, otherwise 644; `--check` reports a different mode as drift.
 
 ## Commands
 

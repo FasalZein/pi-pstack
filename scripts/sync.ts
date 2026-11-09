@@ -3,7 +3,7 @@
 // Any mismatch (inventory, blob, anchor count) aborts before output is touched.
 // Usage: bun scripts/sync.ts [--check]
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
 export type Edit = { find: string; replace: string; count: number };
@@ -26,6 +26,14 @@ export type SyncOptions = {
 };
 
 const SHIPPED_PREFIX = "skills/";
+const ANY_EXECUTE_BITS = 0o111;
+const EXECUTABLE_MODE = 0o755;
+const PLAIN_MODE = 0o644;
+
+/** A shipped file. `executable` mirrors the upstream file, so launchers such as `scripts/statechart` stay runnable. */
+export type OutputFile = { bytes: Buffer; executable: boolean };
+
+const isExecutable = (path: string) => (statSync(path).mode & ANY_EXECUTE_BITS) !== 0;
 
 /** Same id as `git hash-object`, so manifest blobs can be checked against `git ls-tree`. */
 export function gitBlobSha(bytes: Buffer): string {
@@ -83,9 +91,9 @@ function checkedInventory(vendorDir: string, manifest: Manifest): string[] {
 }
 
 /** Builds the shipped tree in memory: relative output path -> bytes. Throws on any mismatch. */
-export function buildOutput(vendorDir: string, manifest: Manifest): Map<string, Buffer> {
+export function buildOutput(vendorDir: string, manifest: Manifest): Map<string, OutputFile> {
   const listed = checkedInventory(vendorDir, manifest);
-  const out = new Map<string, Buffer>();
+  const out = new Map<string, OutputFile>();
   for (const path of listed) {
     const entry = manifest.files[path];
     const bytes = readFileSync(join(vendorDir, path));
@@ -94,24 +102,26 @@ export function buildOutput(vendorDir: string, manifest: Manifest): Map<string, 
     if (entry.action === "omit") continue;
     if (!path.startsWith(SHIPPED_PREFIX)) throw new Error(`${path}: only files under ${SHIPPED_PREFIX} can ship`);
     const target = path.slice(SHIPPED_PREFIX.length);
-    out.set(
-      target,
-      entry.action === "copy" ? bytes : Buffer.from(applyEdits(path, bytes.toString("utf8"), entry.edits)),
-    );
+    out.set(target, {
+      bytes: entry.action === "copy" ? bytes : Buffer.from(applyEdits(path, bytes.toString("utf8"), entry.edits)),
+      executable: isExecutable(join(vendorDir, path)),
+    });
   }
   return out;
 }
 
-function checkOutput(outDir: string, out: Map<string, Buffer>): void {
+function checkOutput(outDir: string, out: Map<string, OutputFile>): void {
   const existing = listFiles(outDir);
   const missing = [...out.keys()].filter((p) => !existing.includes(p));
   const extra = existing.filter((p) => !out.has(p));
-  const changed = existing.filter((p) => out.has(p) && !readFileSync(join(outDir, p)).equals(out.get(p)!));
-  if (missing.length || extra.length || changed.length) {
+  const changed = existing.filter((p) => out.has(p) && !readFileSync(join(outDir, p)).equals(out.get(p)!.bytes));
+  const modeChanged = existing.filter((p) => out.has(p) && isExecutable(join(outDir, p)) !== out.get(p)!.executable);
+  if (missing.length || extra.length || changed.length || modeChanged.length) {
     throw new Error(
       [
         `drift between ${outDir} and a fresh import (run: bun scripts/sync.ts)`,
         ...changed.map((p) => `  changed: ${p}`),
+        ...modeChanged.map((p) => `  mode: ${p}`),
         ...missing.map((p) => `  missing: ${p}`),
         ...extra.map((p) => `  extra: ${p}`),
       ].join("\n"),
@@ -128,9 +138,11 @@ export function runSync({ vendorDir, outDir, manifest, mode }: SyncOptions): voi
   // leave outDir absent. Recover with `git checkout skills/` or re-run the import.
   mkdirSync(dirname(resolve(outDir)), { recursive: true });
   const stage = mkdtempSync(join(dirname(resolve(outDir)), ".sync-stage-"));
-  for (const [path, bytes] of out) {
+  for (const [path, { bytes, executable }] of out) {
     mkdirSync(dirname(join(stage, path)), { recursive: true });
     writeFileSync(join(stage, path), bytes);
+    // chmod, not a writeFileSync mode option, so the umask cannot drop bits.
+    chmodSync(join(stage, path), executable ? EXECUTABLE_MODE : PLAIN_MODE);
   }
   rmSync(outDir, { recursive: true, force: true });
   renameSync(stage, outDir);
