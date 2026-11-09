@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { findForbidden, type Rule } from "../scripts/forbidden.ts";
 import { runSync, type Manifest } from "../scripts/sync.ts";
@@ -29,7 +29,9 @@ const NEVER_SHIP = [
   "tdd", "teach", "poteto-mode", "setup-pstack", "make-bot-ui", "no-comments", "recall", "reflect",
   "automate-me", "principle-model-the-domain", "principle-never-block-on-the-human",
 ];
-const PINNED_COMMIT = "fadd23794c0075468eb8964b0fd93e06e09486ad";
+// Added upstream after the first pin and shipped by owner decision in ticket #19.
+const FORMAL_VERIFICATION = ["create-formal-verification-skill", "maintain-formal-verification-skill", "statechart"];
+const PINNED_COMMIT = "c742dd61706fbacc1b95f1a20b7b988cf096ce6c";
 
 const dirs = (dir: string) =>
   readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
@@ -61,10 +63,22 @@ describe("manifest", () => {
 describe("shipped skills", () => {
   const shipped = dirs(skillsDir);
 
-  test("are the plain skills minus collisions and unassigned skills", () => {
-    const expected = PLAIN.filter((s) => !NEVER_SHIP.includes(s)).sort();
-    expect(expected.length).toBe(25);
+  test("are the plain skills minus collisions and unassigned skills, plus the formal verification skills", () => {
+    const expected = [...PLAIN.filter((s) => !NEVER_SHIP.includes(s)), ...FORMAL_VERIFICATION].sort();
+    expect(expected.length).toBe(28);
     expect(shipped).toEqual(expected);
+  });
+
+  test("name each skill in frontmatter after its folder", () => {
+    for (const name of shipped) {
+      const head = readFileSync(join(skillsDir, name, "SKILL.md"), "utf8").match(/^---\n([\s\S]*?)\n---\n/);
+      expect(head?.[1].match(/^name: (.+)$/m)?.[1], name).toBe(name);
+      expect(head?.[1], name).toMatch(/^description: \S/m);
+    }
+  });
+
+  test("keep the statechart launcher executable", () => {
+    expect(statSync(join(skillsDir, "statechart/scripts/statechart")).mode & 0o111).not.toBe(0);
   });
 
   test("keep upstream text byte for byte", () => {
@@ -87,12 +101,13 @@ describe("shipped skills", () => {
 
 describe("findForbidden", () => {
   // Real upstream text at the pin: each rule must catch the Cursor-bound skills it exists for.
+  // Upstream interrogate lost its literal Cursor terms at c742dd6 (#19); `how` and `setup-pstack`
+  // still cover every rule it covered (subagent_type, readonly, mdc, cursor-home, model-slug).
   const upstream = (skill: string) => readFileSync(join(vendorDir, "skills", skill, "SKILL.md"), "utf8");
   const rulesIn = (text: string) => new Set(findForbidden(text).map((h) => h.rule));
 
   test.each<[string, Rule[]]>([
     ["how", ["subagent_type", "readonly", "mdc", "model-slug"]],
-    ["interrogate", ["subagent_type", "readonly", "mdc", "cursor-home", "model-slug"]],
     ["setup-pstack", ["mdc", "cursor-home", "model-slug"]],
   ])("flags upstream %s", (skill, rules) => {
     const found = rulesIn(upstream(skill));
