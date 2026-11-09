@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdtempSync, mkdirSync, readFileSync, statSync, writeFileSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -87,6 +87,19 @@ describe("runSync write", () => {
       ] },
     }) });
     expect(readFileSync(join(fx.outDir, "a/SKILL.md"), "utf8")).toBe("ready for second\n");
+  });
+
+  test("keeps the executable bit of an upstream script and leaves other files non-executable", () => {
+    const launcher = "#!/bin/sh\necho hi\n";
+    const doc = "doc\n";
+    const fx = fixture({ "skills/a/scripts/run": launcher, "skills/a/SKILL.md": doc });
+    chmodSync(join(fx.vendorDir, "skills/a/scripts/run"), 0o755);
+    runSync({ vendorDir: fx.vendorDir, outDir: fx.outDir, mode: "write", manifest: manifest({
+      "skills/a/scripts/run": { action: "copy", blob: blob(launcher) },
+      "skills/a/SKILL.md": { action: "copy", blob: blob(doc) },
+    }) });
+    expect(statSync(join(fx.outDir, "a/scripts/run")).mode & 0o777).toBe(0o755);
+    expect(statSync(join(fx.outDir, "a/SKILL.md")).mode & 0o111).toBe(0);
   });
 
   test("creates a missing output parent and nested skill directory", () => {
@@ -287,6 +300,17 @@ describe("runSync check", () => {
       "skills/a/SKILL.md": { action: "copy", blob: blob(a) },
     }) })).toThrow(/drift.*missing: a\/SKILL\.md.*extra: keep\.md/s);
     expect(readFileSync(join(fx.outDir, "keep.md"), "utf8")).toBe("keep\n");
+  });
+
+  test("reports an executable bit that differs from upstream", () => {
+    const launcher = "#!/bin/sh\n";
+    const fx = fixture({ "skills/a/run": launcher });
+    chmodSync(join(fx.vendorDir, "skills/a/run"), 0o755);
+    const m = manifest({ "skills/a/run": { action: "copy", blob: blob(launcher) } });
+    runSync({ vendorDir: fx.vendorDir, outDir: fx.outDir, mode: "write", manifest: m });
+    expect(() => runSync({ vendorDir: fx.vendorDir, outDir: fx.outDir, mode: "check", manifest: m })).not.toThrow();
+    chmodSync(join(fx.outDir, "a/run"), 0o644);
+    expect(() => runSync({ vendorDir: fx.vendorDir, outDir: fx.outDir, mode: "check", manifest: m })).toThrow(/drift.*mode: a\/run/s);
   });
 
   test("reports missing and extra output independently", () => {
