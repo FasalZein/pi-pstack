@@ -226,9 +226,8 @@
       "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
     },
     "skills/benchmark-checklist/SKILL.md": {
-      "action": "omit",
-      "blob": "e901d1fdbc9ffce53e94d6514be7d9a22e771a1a",
-      "reason": "not reviewed yet"
+      "action": "copy",
+      "blob": "e901d1fdbc9ffce53e94d6514be7d9a22e771a1a"
     },
     "skills/blast-radius/SKILL.md": {
       "action": "omit",
@@ -240,9 +239,8 @@
       "blob": "b1701b778639c08bfc306291d70170c525c66a68"
     },
     "skills/correct/SKILL.md": {
-      "action": "omit",
-      "blob": "c45e06f48a0982ae19f92c6e83a8cd05988097a3",
-      "reason": "not reviewed yet"
+      "action": "copy",
+      "blob": "c45e06f48a0982ae19f92c6e83a8cd05988097a3"
     },
     "skills/create-formal-verification-skill/SKILL.md": {
       "action": "copy",
@@ -289,9 +287,8 @@
       "reason": "Cursor-bound (Task, subagent_type, readonly, model slugs); ported in #5"
     },
     "skills/in-your-own-words/SKILL.md": {
-      "action": "omit",
-      "blob": "4b2a476a9017863032c8dba9d12f0a2026943292",
-      "reason": "not reviewed yet"
+      "action": "copy",
+      "blob": "4b2a476a9017863032c8dba9d12f0a2026943292"
     },
     "skills/interrogate/SKILL.md": {
       "action": "omit",
@@ -582,9 +579,8 @@
       "blob": "5ea51741302cf3af4cc0b90ec70815bd3208dbf2"
     },
     "skills/principle-explain-the-number/SKILL.md": {
-      "action": "omit",
-      "blob": "3948ad34092437918f366e2cbb270e9ae31977fb",
-      "reason": "not reviewed yet"
+      "action": "copy",
+      "blob": "3948ad34092437918f366e2cbb270e9ae31977fb"
     },
     "skills/principle-fix-root-causes/SKILL.md": {
       "action": "copy",

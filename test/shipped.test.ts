@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { findForbidden, type Rule } from "../scripts/forbidden.ts";
 import { runSync, type Manifest } from "../scripts/sync.ts";
 
@@ -31,6 +31,9 @@ const NEVER_SHIP = [
 ];
 // Added upstream after the first pin and shipped by owner decision in ticket #19.
 const FORMAL_VERIFICATION = ["create-formal-verification-skill", "maintain-formal-verification-skill", "statechart"];
+// Also added upstream after the first pin; shipped by owner decision in ticket #19 (follow-up).
+// benchmark-checklist ships with principle-explain-the-number, which links to it.
+const ADDED_PLAIN = ["benchmark-checklist", "correct", "in-your-own-words", "principle-explain-the-number"];
 const PINNED_COMMIT = "c742dd61706fbacc1b95f1a20b7b988cf096ce6c";
 
 const dirs = (dir: string) =>
@@ -63,9 +66,9 @@ describe("manifest", () => {
 describe("shipped skills", () => {
   const shipped = dirs(skillsDir);
 
-  test("are the plain skills minus collisions and unassigned skills, plus the formal verification skills", () => {
-    const expected = [...PLAIN.filter((s) => !NEVER_SHIP.includes(s)), ...FORMAL_VERIFICATION].sort();
-    expect(expected.length).toBe(28);
+  test("are the plain skills minus collisions and unassigned skills, plus the skills added in #19", () => {
+    const expected = [...PLAIN.filter((s) => !NEVER_SHIP.includes(s)), ...FORMAL_VERIFICATION, ...ADDED_PLAIN].sort();
+    expect(expected.length).toBe(32);
     expect(shipped).toEqual(expected);
   });
 
@@ -75,6 +78,17 @@ describe("shipped skills", () => {
       expect(head?.[1].match(/^name: (.+)$/m)?.[1], name).toBe(name);
       expect(head?.[1], name).toMatch(/^description: \S/m);
     }
+  });
+
+  test("link only to files that ship", () => {
+    const broken = files(skillsDir).filter((f) => f.endsWith(".md")).flatMap((f) =>
+      [...readFileSync(f, "utf8").matchAll(/\]\(([^)\s#]+)(?:#[^)]*)?\)/g)]
+        .map((m) => m[1])
+        .filter((target) => !/^[a-z][a-z0-9+.-]*:/i.test(target))
+        .filter((target) => !existsSync(resolve(dirname(f), target)))
+        .map((target) => `${f.slice(skillsDir.length + 1)} -> ${target}`),
+    );
+    expect(broken).toEqual([]);
   });
 
   test("keep the statechart launcher executable", () => {
