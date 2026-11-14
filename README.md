@@ -4,7 +4,7 @@ Lauren Tan's [pstack](https://github.com/cursor/plugins/tree/main/pstack) skills
 
 Subagent package: this repo targets **edxeth/pi-subagents** (`https://github.com/edxeth/pi-subagents`), its `subagent` tool with `children[]`, and named agent files that own model and tools. It does not target `nicobailon/pi-subagents` (`npm:pi-subagents`).
 
-Status: spec in issue #1. Nothing is ported yet.
+Status: the spec is issue #1. 32 skills ship (see Shipped skills and sync). The stage map in pi-agent-config, `docs/stage-map.md`, holds their routes. A route names the stage and the agent that load a skill.
 
 ## Trials
 
