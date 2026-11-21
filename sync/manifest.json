@@ -26,9 +26,16 @@
       "reason": "not a skill (plugin metadata, docs, assets, Cursor agents, automations)"
     },
     "agents/comment-sicko.md": {
-      "action": "omit",
+      "action": "transform",
       "blob": "14c2402f3d8c81b39d75747d6eb892f343e6a903",
-      "reason": "not a skill (plugin metadata, docs, assets, Cursor agents, automations)"
+      "to": "skills/no-comments/references/comment-sicko.md",
+      "edits": [
+        {
+          "find": "run `/why` from the **why** skill on it",
+          "replace": "apply the [why](../../why/SKILL.md) skill to it",
+          "count": 1
+        }
+      ]
     },
     "agents/poteto-agent.md": {
       "action": "omit",
@@ -295,9 +302,40 @@
       "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
     },
     "skills/no-comments/SKILL.md": {
-      "action": "omit",
+      "action": "transform",
       "blob": "1789564454c627cb8d4ee8580822d7e368cef122",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "edits": [
+        {
+          "find": "Spawn `Task` with `subagent_type: \"comment-sicko\"`. Pass the scope. Pick each subagent's reasoning level for the job, per the Subagents section of the **poteto-mode** skill. Do not restate its rules.",
+          "replace": "Launch one child with the `subagent` tool. In a brownfield project (code that existed before this work), launch `scout`. In a new project, launch `worker`. The child sees only its task, so the task holds the scope, the mode, and the absolute paths of [references/comment-sicko.md](references/comment-sicko.md) and the [why](../why/SKILL.md) skill. It tells the child to read Comment Sicko and act as Comment Sicko. Scout mode: edit no file, and report `file:line` and the text of each comment to delete, each `MUST KILL` flag, and the skips. Worker mode: delete the comments, edit no other code, and report the touched files, the deletion count, each `MUST KILL` flag, and the skips. With `scout`, apply the accepted deletions yourself after this step's review. The agent file owns the model. Do not restate Comment Sicko's rules.",
+          "count": 1
+        },
+        {
+          "find": "trace their symbol or run `/why` on it",
+          "replace": "trace their symbol or apply the [why](../why/SKILL.md) skill to it",
+          "count": 1
+        },
+        {
+          "find": "Revert and rerun one rejected report with the failure named.",
+          "replace": "Revert only the child's edits, never the caller's existing diff, and rerun one rejected report with the failure named.",
+          "count": 1
+        },
+        {
+          "find": "fail `/no-comments`",
+          "replace": "fail the no-comments run",
+          "count": 1
+        },
+        {
+          "find": "run `/architect` once for the accepted set and surrounding code. Stop at the sketch. Architect shapes. Step 4 implements.",
+          "replace": "design it once for the accepted set and surrounding code. Trace every system the change touches, then sketch two different shapes (types, signatures, module boundaries) and pick the one where each piece of state has one owner, each task has one way to do it, and callers need to know least. Redesign instead of patching if workarounds repeat. For a large or contested design, report it open for the `architect` agent instead of sketching alone. Stop at the sketch. Step 3 shapes. Step 4 implements.",
+          "count": 1
+        },
+        {
+          "find": "architect sketch",
+          "replace": "shape sketch",
+          "count": 1
+        }
+      ]
     },
     "skills/poteto-help/SKILL.md": {
       "action": "omit",
@@ -2701,9 +2739,8 @@
       "blob": "583fe48499c8f8f71bd2deef4228d1f0129c03c7"
     },
     "skills/why/SKILL.md": {
-      "action": "omit",
-      "blob": "99397830ddc11c8d7118272a4a3b2e59c8803891",
-      "reason": "Cursor-bound (Task, MCP discovery, readonly, model slugs); ported in #6"
+      "action": "copy",
+      "blob": "99397830ddc11c8d7118272a4a3b2e59c8803891"
     }
   }
 }

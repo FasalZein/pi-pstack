@@ -62,6 +62,26 @@ describe("runSync write", () => {
     expect(existsSync(join(fx.outDir, "README.md"))).toBe(false);
   });
 
+  test("ships an entry with a `to` target at that path under skills/", () => {
+    const agent = "---\nname: sicko\n---\nRun /why on it.\n";
+    const fx = fixture({ "agents/sicko.md": agent });
+    runSync({
+      vendorDir: fx.vendorDir,
+      outDir: fx.outDir,
+      mode: "write",
+      manifest: manifest({
+        "agents/sicko.md": {
+          action: "transform",
+          blob: blob(agent),
+          to: "skills/a/references/sicko.md",
+          edits: [{ find: "/why", replace: "the why skill", count: 1 }],
+        },
+      }),
+    });
+    expect(readFileSync(join(fx.outDir, "a/references/sicko.md"), "utf8")).toBe("---\nname: sicko\n---\nRun the why skill on it.\n");
+    expect(existsSync(join(fx.outDir, "agents"))).toBe(false);
+  });
+
   test("removes stale files from a previous import", () => {
     const a = "a\n";
     const fx = fixture({ "skills/a/SKILL.md": a });
@@ -233,6 +253,62 @@ describe("runSync fails closed", () => {
       { "README.md": body },
       manifest({ "README.md": { action: "copy", blob: blob(body) } }),
       /only files under skills\/ can ship/,
+    );
+  });
+
+  test("when a `to` target is outside skills/", () => {
+    expectFailure(
+      { "agents/a.md": body },
+      manifest({ "agents/a.md": { action: "copy", blob: blob(body), to: "agents/a.md" } }),
+      /agents\/a\.md: only files under skills\/ can ship/,
+    );
+  });
+
+  test("when two entries ship to the same path", () => {
+    expectFailure(
+      { "agents/a.md": body, "skills/a/SKILL.md": body },
+      manifest({
+        "agents/a.md": { action: "copy", blob: blob(body), to: "skills/a/SKILL.md" },
+        "skills/a/SKILL.md": { action: "copy", blob: blob(body) },
+      }),
+      /skills\/a\/SKILL\.md already ships from/,
+    );
+  });
+
+  test.each([
+    ["a parent-directory segment", "skills/../outside.md"],
+    ["a dot segment", "skills/./a/SKILL.md"],
+    ["a repeated separator", "skills//a/SKILL.md"],
+    ["a trailing separator", "skills/a/"],
+    ["an absolute path", "/skills/a/SKILL.md"],
+    ["a null", null],
+  ])("when a `to` target has %s", (_, to) => {
+    expectFailure(
+      { "agents/a.md": body },
+      manifest({ "agents/a.md": { action: "copy", blob: blob(body), to } as never }),
+      /agents\/a\.md: `to` must be a canonical relative path|only files under skills\/ can ship/,
+    );
+  });
+
+  test("when two targets differ only in case", () => {
+    expectFailure(
+      { "agents/a.md": body, "skills/a/SKILL.md": body },
+      manifest({
+        "agents/a.md": { action: "copy", blob: blob(body), to: "skills/A/skill.md" },
+        "skills/a/SKILL.md": { action: "copy", blob: blob(body) },
+      }),
+      /already ships from/,
+    );
+  });
+
+  test("when a target lies beneath another file target", () => {
+    expectFailure(
+      { "agents/a.md": body, "skills/a/SKILL.md": body },
+      manifest({
+        "agents/a.md": { action: "copy", blob: blob(body), to: "skills/a/SKILL.md/ref.md" },
+        "skills/a/SKILL.md": { action: "copy", blob: blob(body) },
+      }),
+      /ships beneath the file target of skills\/a\/SKILL\.md/,
     );
   });
 });

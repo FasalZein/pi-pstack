@@ -4,13 +4,14 @@
 // Usage: bun scripts/sync.ts [--check]
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, posix, relative, resolve } from "node:path";
 
 export type Edit = { find: string; replace: string; count: number };
 
+/** `to` ships the file at another path under skills/, such as an upstream agent file as a skill reference. */
 export type Entry =
-  | { action: "copy"; blob: string }
-  | { action: "transform"; blob: string; edits: [Edit, ...Edit[]] }
+  | { action: "copy"; blob: string; to?: string }
+  | { action: "transform"; blob: string; edits: [Edit, ...Edit[]]; to?: string }
   | { action: "omit"; blob: string; reason: string };
 
 export type Manifest = {
@@ -73,6 +74,33 @@ function applyEdits(path: string, text: string, edits: Edit[]): string {
   return out;
 }
 
+/** A `to` target must be one canonical relative path, so it cannot leave the output tree or alias another target. */
+function checkedTarget(path: string, entry: Entry): string {
+  if (!("to" in entry)) return path;
+  const to: unknown = entry.to;
+  if (typeof to !== "string" || posix.normalize(to) !== to || to.split("/").some((s) => s === "" || s === "." || s === "..")) {
+    throw new Error(`${path}: \`to\` must be a canonical relative path, found ${JSON.stringify(to)}`);
+  }
+  return to;
+}
+
+/** Case-folded keys catch two targets that are one file on a case-insensitive volume. */
+function requireDistinctTargets(targets: [target: string, source: string][]): void {
+  const folded = new Map<string, string>();
+  for (const [target, source] of targets) {
+    const key = target.toLowerCase();
+    const other = folded.get(key);
+    if (other !== undefined) throw new Error(`${source}: skills/${target} already ships from ${other}`);
+    folded.set(key, source);
+  }
+  for (const [key, source] of folded) {
+    for (let cut = key.lastIndexOf("/"); cut > 0; cut = key.lastIndexOf("/", cut - 1)) {
+      const parent = folded.get(key.slice(0, cut));
+      if (parent !== undefined) throw new Error(`${source}: ships beneath the file target of ${parent}`);
+    }
+  }
+}
+
 function checkedInventory(vendorDir: string, manifest: Manifest): string[] {
   const upstream = listFiles(vendorDir);
   const listed = Object.keys(manifest.files).sort();
@@ -94,19 +122,23 @@ function checkedInventory(vendorDir: string, manifest: Manifest): string[] {
 export function buildOutput(vendorDir: string, manifest: Manifest): Map<string, OutputFile> {
   const listed = checkedInventory(vendorDir, manifest);
   const out = new Map<string, OutputFile>();
+  const targets: [string, string][] = [];
   for (const path of listed) {
     const entry = manifest.files[path];
     const bytes = readFileSync(join(vendorDir, path));
     const actual = gitBlobSha(bytes);
     if (actual !== entry.blob) throw new Error(`blob mismatch for ${path}: expected ${entry.blob}, found ${actual}`);
     if (entry.action === "omit") continue;
-    if (!path.startsWith(SHIPPED_PREFIX)) throw new Error(`${path}: only files under ${SHIPPED_PREFIX} can ship`);
-    const target = path.slice(SHIPPED_PREFIX.length);
+    const shippedPath = checkedTarget(path, entry);
+    if (!shippedPath.startsWith(SHIPPED_PREFIX)) throw new Error(`${shippedPath}: only files under ${SHIPPED_PREFIX} can ship`);
+    const target = shippedPath.slice(SHIPPED_PREFIX.length);
+    targets.push([target, path]);
     out.set(target, {
       bytes: entry.action === "copy" ? bytes : Buffer.from(applyEdits(path, bytes.toString("utf8"), entry.edits)),
       executable: isExecutable(join(vendorDir, path)),
     });
   }
+  requireDistinctTargets(targets);
   return out;
 }
 

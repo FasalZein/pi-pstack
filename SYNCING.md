@@ -9,6 +9,7 @@ The pin is `upstream.commit` in `sync/manifest.json`. Current pin: `792440e8a560
 - `sync/manifest.json` has one entry for every file in `vendor/pstack/`:
   - `copy`: ship the file unchanged under `skills/`.
   - `transform`: ship the file after exact literal edits. Each edit has `find`, `replace`, and `count` (the exact number of occurrences upstream).
+  - A `copy` or `transform` entry may set `to`: the shipped path under `skills/` when it differs from the upstream path (for example `agents/comment-sicko.md` ships as `skills/no-comments/references/comment-sicko.md`).
   - `omit`: do not ship. `reason` says why.
   - Every entry has `blob`: the git blob id of the upstream file at the pin (`git rev-parse <pin>:pstack/<path>`).
 - `skills/` is generated. Do not edit it by hand. A shipped file is executable (mode 755) when its vendored file is executable, otherwise 644; `--check` reports a different mode as drift.
@@ -27,7 +28,8 @@ The importer stops before it writes anything when:
 - a vendored file's blob id differs from the manifest `blob`;
 - an edit `find` occurs a different number of times than its `count`;
 - an edit `find` is the whole file (whole-file rewrites lost behavior in aaalexliu/pstack-pi `0a6f170`; use narrow anchors);
-- a `copy` or `transform` entry is outside `skills/`.
+- a `copy` or `transform` entry ships outside `skills/` (its `to`, or its upstream path without `to`);
+- two entries ship to the same path.
 
 There is no fuzzy matching. Edits apply in order, each to the output of the previous edit.
 
