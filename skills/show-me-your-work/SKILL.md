@@ -64,7 +64,7 @@ Correct the log, not the story. The audit never edits or removes a row, even an 
 
 ## Cross-model review of the trail
 
-Before handing back, launch one `reviewer` child with the `subagent` tool on another model family than the one that did the work: pass an entry of the `allowed-models` list in `~/.pi/agent/agents/reviewer.md` as the child's `model`. The child sees only its task, so the task holds the absolute paths of the log and the session file. Self-review is not a substitute. The subagent reads the audit trail and the run's transcript, then flags what the user should pay attention to. Not a redo of the work, a scan for what's suboptimal or risky. The `allowed-models` entry sets the reasoning level.
+Before handing back, launch one `reviewer` child with the `subagent` tool on another model family than the one that did the work: pass an entry of the `allowed-models` list in `~/.pi/agent/agents/reviewer.md` as the child's `model`. The child never gets the raw session path. Write a locally redacted excerpt of the session to a file you name: only the rows the audit needs, with secrets and personal identifiers removed. The child sees only its task, so the task holds the absolute paths of the log and that excerpt. Self-review is not a substitute. The subagent reads the audit trail and the run's transcript, then flags what the user should pay attention to. Not a redo of the work, a scan for what's suboptimal or risky. The `allowed-models` entry sets the reasoning level.
 
 - Decisions logged with weak or absent evidence.
 - Verification steps skipped or claimed without proof in the transcript.

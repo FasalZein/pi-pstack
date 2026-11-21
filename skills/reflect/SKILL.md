@@ -14,4 +14,4 @@ Keep a finding only if it will still hold in six months, would change what a fut
 
 Present Accepted (problem, proposal, skill), Rejected (reason) and Backlog, and wait for approval before editing any skill.
 
-Never edit an installed skill under `~/.agents/skills/`: `npx skills add` overwrites it. Before approval, show its destination, `.agents/skills/<skill>/` or `~/.pi/agent/skills/<skill>/`. After approval, copy the skill folder there and edit the copy. Never open a PR or push.
+Never edit an installed skill under `~/.agents/skills/`: `npx skills add` overwrites it. Before approval, show its destination, the project's `.agents/skills/<skill>/` or the user's `~/.pi/agent/skills/<skill>/`. When the user path is a symlink to an installed copy, replace the symlink with a copy of its target, then edit that copy. After approval, copy the skill folder there and edit the copy. Never open a PR or push.
