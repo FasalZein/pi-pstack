@@ -26,9 +26,16 @@
       "reason": "not a skill (plugin metadata, docs, assets, Cursor agents, automations)"
     },
     "agents/comment-sicko.md": {
-      "action": "omit",
+      "action": "transform",
       "blob": "14c2402f3d8c81b39d75747d6eb892f343e6a903",
-      "reason": "not a skill (plugin metadata, docs, assets, Cursor agents, automations)"
+      "to": "skills/no-comments/references/comment-sicko.md",
+      "edits": [
+        {
+          "find": "run `/why` from the **why** skill on it",
+          "replace": "apply the **why** skill to it",
+          "count": 1
+        }
+      ]
     },
     "agents/poteto-agent.md": {
       "action": "omit",
@@ -295,9 +302,35 @@
       "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
     },
     "skills/no-comments/SKILL.md": {
-      "action": "omit",
+      "action": "transform",
       "blob": "1789564454c627cb8d4ee8580822d7e368cef122",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "edits": [
+        {
+          "find": "Spawn `Task` with `subagent_type: \"comment-sicko\"`. Pass the scope. Pick each subagent's reasoning level for the job, per the Subagents section of the **poteto-mode** skill. Do not restate its rules.",
+          "replace": "Launch one child with the `subagent` tool: `scout` in a brownfield project (code that existed before this work), `worker` in a new project. Its task passes the scope and tells it to read [references/comment-sicko.md](references/comment-sicko.md) by absolute path and act as Comment Sicko. A `scout` child edits no file: it reports each comment it would delete by `file:line`, and you apply the accepted deletions after step 2. The agent file owns the model. Do not restate its rules.",
+          "count": 1
+        },
+        {
+          "find": "trace their symbol or run `/why` on it",
+          "replace": "trace their symbol or apply the **why** skill to it",
+          "count": 1
+        },
+        {
+          "find": "fail `/no-comments`",
+          "replace": "fail the no-comments run",
+          "count": 1
+        },
+        {
+          "find": "run `/architect` once for the accepted set and surrounding code. Stop at the sketch. Architect shapes. Step 4 implements.",
+          "replace": "sketch two shapes (types, signatures, module boundaries) once for the accepted set and surrounding code, and pick the one where each piece of state has one owner and callers need to know least. Stop at the sketch. Step 3 shapes. Step 4 implements.",
+          "count": 1
+        },
+        {
+          "find": "architect sketch",
+          "replace": "shape sketch",
+          "count": 1
+        }
+      ]
     },
     "skills/poteto-help/SKILL.md": {
       "action": "omit",
@@ -2701,9 +2734,8 @@
       "blob": "583fe48499c8f8f71bd2deef4228d1f0129c03c7"
     },
     "skills/why/SKILL.md": {
-      "action": "omit",
-      "blob": "99397830ddc11c8d7118272a4a3b2e59c8803891",
-      "reason": "Cursor-bound (Task, MCP discovery, readonly, model slugs); ported in #6"
+      "action": "copy",
+      "blob": "99397830ddc11c8d7118272a4a3b2e59c8803891"
     }
   }
 }

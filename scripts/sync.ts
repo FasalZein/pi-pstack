@@ -8,9 +8,10 @@ import { dirname, join, relative, resolve } from "node:path";
 
 export type Edit = { find: string; replace: string; count: number };
 
+/** `to` ships the file at another path under skills/, such as an upstream agent file as a skill reference. */
 export type Entry =
-  | { action: "copy"; blob: string }
-  | { action: "transform"; blob: string; edits: [Edit, ...Edit[]] }
+  | { action: "copy"; blob: string; to?: string }
+  | { action: "transform"; blob: string; edits: [Edit, ...Edit[]]; to?: string }
   | { action: "omit"; blob: string; reason: string };
 
 export type Manifest = {
@@ -100,8 +101,10 @@ export function buildOutput(vendorDir: string, manifest: Manifest): Map<string, 
     const actual = gitBlobSha(bytes);
     if (actual !== entry.blob) throw new Error(`blob mismatch for ${path}: expected ${entry.blob}, found ${actual}`);
     if (entry.action === "omit") continue;
-    if (!path.startsWith(SHIPPED_PREFIX)) throw new Error(`${path}: only files under ${SHIPPED_PREFIX} can ship`);
-    const target = path.slice(SHIPPED_PREFIX.length);
+    const shippedPath = entry.to ?? path;
+    if (!shippedPath.startsWith(SHIPPED_PREFIX)) throw new Error(`${shippedPath}: only files under ${SHIPPED_PREFIX} can ship`);
+    const target = shippedPath.slice(SHIPPED_PREFIX.length);
+    if (out.has(target)) throw new Error(`${path}: ${shippedPath} already ships from another entry`);
     out.set(target, {
       bytes: entry.action === "copy" ? bytes : Buffer.from(applyEdits(path, bytes.toString("utf8"), entry.edits)),
       executable: isExecutable(join(vendorDir, path)),
