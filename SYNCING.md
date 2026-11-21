@@ -33,7 +33,7 @@ The importer stops before it writes anything when:
 
 There is no fuzzy matching. Edits apply in order, each to the output of the previous edit.
 
-`test/shipped.test.ts` also rejects Cursor primitives and model references in `skills/`: `subagent_type`, `readonly` (TypeScript `readonly name:` and `readonly T[]` are allowed), `.mdc`, `~/.cursor`, workspace `.cursor/` paths, Cursor model slugs, `provider/model` refs, and `model:` frontmatter. A shipped skill never picks a model; the running agent's roster entry owns it.
+`test/shipped.test.ts` also rejects Cursor primitives and model references in `skills/`: `subagent_type`, `readonly` (TypeScript `readonly name:` and `readonly T[]` are allowed), `.mdc`, `~/.cursor`, workspace `.cursor/` paths, Cursor model slugs, `provider/model` refs, and `model:` frontmatter. A shipped skill names no model: its text holds no model slug or `provider/model` ref. A skill may still pick among the child agent's `allowed-models` entries at run time (`arena`, `swarm` races, `interrogate`, `show-me-your-work`); the agent file owns that list.
 
 ## Bump review
 
