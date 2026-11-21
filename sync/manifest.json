@@ -205,26 +205,46 @@
     "skills/architect/SKILL.md": {
       "action": "omit",
       "blob": "0c1a1338ff46497bf9086abab9dd9c44d244cd66",
-      "reason": "partial Cursor coupling (runs how/why/arena, .cursor paths, or Cursor transcripts); not in the spec #1 skill map"
+      "reason": "owner decision 2026-11-21: kept omitted for the name collision with the pi `architect` agent"
     },
     "skills/arena/SKILL.md": {
-      "action": "omit",
+      "action": "transform",
       "blob": "e908a7c6221cdb06d381b4621e265745955d4b2d",
-      "reason": "Cursor-bound (Task, background, model slugs); ported in #13"
+      "edits": [
+        {
+          "find": "Pick the runners from the `arena runners` line in `~/.cursor/rules/pstack-models.mdc`, by default `claude-fable-5-2-high`, `claude-opus-5-5-high-fast`, and `gemini-4-neon-xhigh`. An `auto` or `inherit-parent` entry is the parent model, so omit `model` and spawn `generalPurpose`. If the Task tool rejects a slug, use the nearest valid slug of the same family or drop the seat, keep at least two runners, and say so. Families go by prefix, and the longest match wins: `claude-fable-*`, `claude-*`, and `gemini-*`, after dropping a leading `cursor-`. Any other slug's family is its text before the first hyphen.",
+          "replace": "Run this skill in the parent session: named agents cannot launch children. Launch the runners as `worker` children, by default three. Give each runner a different model family from the `allowed-models` list in `~/.pi/agent/agents/worker.md`, passed as the child's `model`. A family is the model name after the provider, up to its first hyphen. When the list has fewer families than runners, reuse a family and say so. If a launch rejects a model, use another entry of the same family or drop the seat, keep at least two runners, and say so.",
+          "count": 1
+        },
+        {
+          "find": "Pick each subagent's reasoning level per the Subagents section of the **poteto-mode** skill.",
+          "replace": "The `allowed-models` entry sets the reasoning level.",
+          "count": 1
+        },
+        {
+          "find": "Spawn all N subagents in one message with `run_in_background: true`, each with the task,",
+          "replace": "Launch all N runners in one `subagent` call, at most 3 at once (the host limit for children that build or test; batch the rest). A child sees only its task, so each task holds the arena task,",
+          "count": 1
+        },
+        {
+          "find": "spawn one readonly judge from the `arena cross-judge pool` line in `~/.cursor/rules/pstack-models.mdc`, by default `claude-opus-5-5-high-fast`, `gemini-4-neon-xhigh`. The judge is never from the parent's vendor, and Fable counts as Claude for that check, so use the first entry from another vendor. An `auto` or `inherit-parent` entry is the parent model. If you do not know the parent's model, use the first real slug and say that the vendor check did not run. If the Task tool rejects a slug, use the nearest valid slug of the same family, then the next such entry, or skip the judge, and say so.",
+          "replace": "launch one `reviewer` child as the judge. Its model family, from the `allowed-models` list in `~/.pi/agent/agents/reviewer.md`, is never the parent's and differs from every runner's when the list allows it; otherwise reuse a runner's family and say so. If you do not know the parent's model, use the first entry and say that the family check did not run. If a launch rejects a model, use another entry of the same family, then the next family, or skip the judge, and say so. Its task holds the rubric, the candidate output paths by label, and the instruction to edit no file.",
+          "count": 1
+        }
+      ]
     },
     "skills/automate-me/SKILL.md": {
       "action": "omit",
       "blob": "d22dd320f0638ea7adc90cee58a3a0fa6e07201f",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/benchmark-checklist/SKILL.md": {
       "action": "copy",
       "blob": "88546fa684c003625a13d61b975ced97b8fcb90e"
     },
     "skills/blast-radius/SKILL.md": {
-      "action": "omit",
-      "blob": "1f5c95140597b8aa42fadf165e1aa0bca01639ff",
-      "reason": "partial Cursor coupling (step 6 runs arena); hardener uses steps 1-5 from its own install; not shipped here"
+      "action": "copy",
+      "blob": "1f5c95140597b8aa42fadf165e1aa0bca01639ff"
     },
     "skills/bro/SKILL.md": {
       "action": "copy",
@@ -241,65 +261,107 @@
     "skills/create-verification-skill/SKILL.md": {
       "action": "omit",
       "blob": "140d033a001e8d27acd14b06004506c43053b199",
-      "reason": "partial Cursor coupling (runs how/why/arena, .cursor paths, or Cursor transcripts); not in the spec #1 skill map"
+      "reason": "owner decision 2026-11-21: kept omitted for the name collision: installed `create-verification-skill` is the e2e-inc/e2e skill"
     },
     "skills/create-verification-skill/references/feature-map-example/README.md": {
       "action": "omit",
       "blob": "fb64570cfab3bbe672fe80925651933ebd57aa33",
-      "reason": "partial Cursor coupling (runs how/why/arena, .cursor paths, or Cursor transcripts); not in the spec #1 skill map"
+      "reason": "owner decision 2026-11-21: kept omitted for the name collision: installed `create-verification-skill` is the e2e-inc/e2e skill"
     },
     "skills/create-verification-skill/references/feature-map-example/create-note.md": {
       "action": "omit",
       "blob": "21357566b69223a503d6780a04fb90ce540eae22",
-      "reason": "partial Cursor coupling (runs how/why/arena, .cursor paths, or Cursor transcripts); not in the spec #1 skill map"
+      "reason": "owner decision 2026-11-21: kept omitted for the name collision: installed `create-verification-skill` is the e2e-inc/e2e skill"
     },
     "skills/create-verification-skill/references/feature-map-example/search.md": {
       "action": "omit",
       "blob": "1f8e57d3aaf19cf27a9464d55fa72e46bcbc8b0f",
-      "reason": "partial Cursor coupling (runs how/why/arena, .cursor paths, or Cursor transcripts); not in the spec #1 skill map"
+      "reason": "owner decision 2026-11-21: kept omitted for the name collision: installed `create-verification-skill` is the e2e-inc/e2e skill"
     },
     "skills/figure-it-out/SKILL.md": {
-      "action": "omit",
+      "action": "transform",
       "blob": "625a53c4d8be54dcca071952859aeaa1e0ccff9c",
-      "reason": "partial Cursor coupling (runs how/why/arena, .cursor paths, or Cursor transcripts); not in the spec #1 skill map"
+      "edits": [
+        {
+          "find": "read the Principles section of the **poteto-mode** skill",
+          "replace": "read the principle skills that the phases below name",
+          "count": 1
+        },
+        {
+          "find": "run the **architect** skill (it runs **arena**)",
+          "replace": "run the **arena** skill",
+          "count": 1
+        },
+        {
+          "find": "Pick each subagent's reasoning level for the job, per the Subagents section of the **poteto-mode** skill.",
+          "replace": "The agent file owns the model.",
+          "count": 1
+        }
+      ]
     },
     "skills/how/SKILL.md": {
-      "action": "omit",
+      "action": "transform",
       "blob": "dbddbecf2a911a5216c3a611f20bf95db809a938",
-      "reason": "Cursor-bound (Task, subagent_type, readonly, model slugs); ported in #5"
+      "edits": [
+        {
+          "find": "Spawn one Task subagent with `subagent_type: generalPurpose` and `readonly: true` that explores and explains in one pass. Give it the user's question and this brief:",
+          "replace": "Launch one `scout` child with the `subagent` tool that explores and explains in one pass and edits no file. The child sees only its task, so the task holds the user's question, the absolute path of the repository, any context from the conversation it needs, and this brief:",
+          "count": 1
+        }
+      ]
     },
     "skills/in-your-own-words/SKILL.md": {
       "action": "copy",
       "blob": "4b2a476a9017863032c8dba9d12f0a2026943292"
     },
     "skills/interrogate/SKILL.md": {
-      "action": "omit",
+      "action": "transform",
       "blob": "169f5b478f4cb53a4c5ab6046576034b4b07cfe8",
-      "reason": "Cursor-bound (Task, subagent_type, readonly, model slugs); ported in #4"
+      "edits": [
+        {
+          "find": "Read the `interrogate reviewers` line in place of `arena runners`.",
+          "replace": "Launch `reviewer` children in place of `worker` runners, each on a different model family from the `allowed-models` list in `~/.pi/agent/agents/reviewer.md`.",
+          "count": 1
+        },
+        {
+          "find": "Spawn each adversary as `generalPurpose`.",
+          "replace": "Each adversary's task holds the absolute path of its worktree.",
+          "count": 1
+        }
+      ]
     },
     "skills/ketchup-video/SKILL.md": {
-      "action": "omit",
-      "blob": "c0c614288dea9f413a418064d7e7d37791dd9e5e",
-      "reason": "not reviewed yet"
+      "action": "copy",
+      "blob": "c0c614288dea9f413a418064d7e7d37791dd9e5e"
     },
     "skills/ketchup/SKILL.md": {
-      "action": "omit",
-      "blob": "9eef27f92f8029137a7bfa7378305b075df9dc4f",
-      "reason": "not reviewed yet"
+      "action": "copy",
+      "blob": "9eef27f92f8029137a7bfa7378305b075df9dc4f"
     },
     "skills/maintain-formal-verification-skill/SKILL.md": {
       "action": "copy",
       "blob": "5d2f7f2228a3b771ca5b03124fc265ddfc53c5fc"
     },
     "skills/maintain-verification-skill/SKILL.md": {
-      "action": "omit",
+      "action": "transform",
       "blob": "a2680b91fead45a0b4963d8c367a854956bea59d",
-      "reason": "partial Cursor coupling (runs how/why/arena, .cursor paths, or Cursor transcripts); not in the spec #1 skill map"
+      "edits": [
+        {
+          "find": "`.cursor/skills/verify-*/`",
+          "replace": "`.agents/skills/verify-*/`",
+          "count": 1
+        },
+        {
+          "find": "One read-only subagent per feature file, launched concurrently.",
+          "replace": "One `scout` child per feature file, all launched in one `subagent` call from the parent session (named agents cannot launch children). A child sees only its task, so each task holds the absolute paths of the repository and its feature file and the return shape in this step.",
+          "count": 1
+        }
+      ]
     },
     "skills/make-bot-ui/SKILL.md": {
       "action": "omit",
       "blob": "446342ca35a46af771271e0cd901354a61997589",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/no-comments/SKILL.md": {
       "action": "transform",
@@ -340,222 +402,222 @@
     "skills/poteto-help/SKILL.md": {
       "action": "omit",
       "blob": "77f1bd585bb44b1e14cb1dfc333bdf48c0815809",
-      "reason": "not reviewed yet"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-help/references/prompting.md": {
       "action": "omit",
       "blob": "6b72b2e6081fdb78a3261bd77cf7334596d1ee20",
-      "reason": "not reviewed yet"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-help/references/recipes.md": {
       "action": "omit",
       "blob": "cc7a4e6828f5bfc3bcbf5954876358074718f45c",
-      "reason": "not reviewed yet"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/SKILL.md": {
       "action": "omit",
       "blob": "82a1941713eb18905b93f7c5b2004664f6722898",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/playbooks/authoring-a-skill.md": {
       "action": "omit",
       "blob": "8c5a55a44f5e95bba92f652da0ac87e941c49538",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/playbooks/autonomous-run.md": {
       "action": "omit",
       "blob": "853f9ecad2531610c4df1d8caf3621cb29240d6d",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/playbooks/autopilot-full.md": {
       "action": "omit",
       "blob": "be91d5ac4108da00f1a9626d7af9892b2a2361eb",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/playbooks/autopilot-stack.md": {
       "action": "omit",
       "blob": "2cca41205ce59089b2a61f9691e0f46c572a0e04",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/playbooks/babysit.md": {
       "action": "omit",
       "blob": "0685ac21d6a88edbc77d53dd2e5576ea2e3e6f8a",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/playbooks/bug-fix.md": {
       "action": "omit",
       "blob": "0e9e734ed6e940a7ac512befb73f03bb7e6a150c",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/playbooks/eval.md": {
       "action": "omit",
       "blob": "5e5762500dec34b63219c9002161215fb45ec438",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/playbooks/feature.md": {
       "action": "omit",
       "blob": "27d76a56eb074ed1d8910b289b318d1aa0b80c0a",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/playbooks/hillclimb.md": {
       "action": "omit",
       "blob": "dbcff8f923eab39976bb2e34b89b328d4385e825",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/playbooks/investigation.md": {
       "action": "omit",
       "blob": "854d56f69388e24d0d9262cb6b545e1484873ca1",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/playbooks/multi-phase-plan.md": {
       "action": "omit",
       "blob": "8ddcfc7aec9ab5fc5962b1037d58880e09ca7307",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/playbooks/opening-a-pr.md": {
       "action": "omit",
       "blob": "e7367ed4cc37c48caafcc1b20d1a66146e22976c",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/playbooks/pause-safely.md": {
       "action": "omit",
       "blob": "9d1c5f8303976fff40de099f7f28185909430c11",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/playbooks/perf-issue.md": {
       "action": "omit",
       "blob": "f5264c29516b7c6b63369369f58e07c8db5c0773",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/playbooks/prototype.md": {
       "action": "omit",
       "blob": "18bedc7e9249d180f9198d5b4b13e3817d41d281",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/playbooks/refactoring.md": {
       "action": "omit",
       "blob": "d4db06bb057f7b8a7df68d90896d9078a0656938",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/playbooks/runtime-forensics.md": {
       "action": "omit",
       "blob": "8364ce4f1e7b0fd006f06c4bd0f70f68a902cdaf",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/playbooks/session-pickup.md": {
       "action": "omit",
       "blob": "fcde2b226265e3597b9ca8681864aa7e0868e464",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/playbooks/shipping.md": {
       "action": "omit",
       "blob": "8f7e7b9ffbfce6eb81bd0a5eb363a086188d4223",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/playbooks/trace-forensics.md": {
       "action": "omit",
       "blob": "2aec6f16451cc939348ac65fb90aaa77d431cefa",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/playbooks/visual-parity.md": {
       "action": "omit",
       "blob": "248830ec74a593fc22143a842026388f92f1b9f4",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/playbooks/worktree-cleanup.md": {
       "action": "omit",
       "blob": "5ea9079b61ffc258aa713eb571eda7c2932bd81c",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/references/bugbot-triage.md": {
       "action": "omit",
       "blob": "b2fc7d35712783707607cf2f39752885c8d5105c",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/scripts/bootstrap.ts": {
       "action": "omit",
       "blob": "d9c63e2007449a80000abe75ecaf7f2a0bd5826b",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/scripts/bun.lock": {
       "action": "omit",
       "blob": "65f0c662f300a0f72b319ca93ea18f56219c2581",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/scripts/package.json": {
       "action": "omit",
       "blob": "b79dbf4b5cc4b42de781d70899545de0e83da2c1",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/scripts/watch-pr/cli.test.ts": {
       "action": "omit",
       "blob": "0656b413e6c180858ca42981105944c45caf9dca",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/scripts/watch-pr/cli.ts": {
       "action": "omit",
       "blob": "ec8a2f27c5ac24866b699e6395e7d1f32e595068",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/scripts/watch-pr/fakes.test-helper.ts": {
       "action": "omit",
       "blob": "84ccf596b01e03e7fb77e73ea82ec3b1738026ad",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/scripts/watch-pr/github.test.ts": {
       "action": "omit",
       "blob": "4e58938389bb8ac6f3728aea65c56e30ed047a5e",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/scripts/watch-pr/github.ts": {
       "action": "omit",
       "blob": "123a33b19f807cff4c641fff3d44f9a02ba449e0",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/scripts/watch-pr/policy.test.ts": {
       "action": "omit",
       "blob": "966b7536754602e2550bf7245eed2124af623b76",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/scripts/watch-pr/policy.ts": {
       "action": "omit",
       "blob": "8179f2d8ba5bf675feb3b1449161360827031518",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/scripts/watch-pr/render.ts": {
       "action": "omit",
       "blob": "0e935839357335f24ab1bbc193d761495646ea99",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/scripts/watch-pr/tsconfig.json": {
       "action": "omit",
       "blob": "477af90b05cbd24fcf974fd73cf331d5ac7379cc",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/scripts/watch-pr/types.compile.ts": {
       "action": "omit",
       "blob": "1b53279c7f3e5da55703ed17d6ad0616254c5751",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/scripts/watch-pr/types.ts": {
       "action": "omit",
       "blob": "60b9abcac983fc0a4319428c1be145dc110a8cc5",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/scripts/watch-pr/watch-pr": {
       "action": "omit",
       "blob": "99807d577c3b006cfe6ee9e149cf2914bfd4afd6",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/scripts/worktree-audit.sh": {
       "action": "omit",
       "blob": "47e08919d7b08c32923a7bdaaa70b17ca708f5f6",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/poteto-mode/worker.md": {
       "action": "omit",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents",
-      "blob": "213fd63a4a03acf6ddb8a72429f6032b31f9b746"
+      "blob": "213fd63a4a03acf6ddb8a72429f6032b31f9b746",
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/principle-attack-the-premise/SKILL.md": {
       "action": "copy",
@@ -614,14 +676,12 @@
       "blob": "19dd4876d6e92c04caa2729d37ac87ac126d20ed"
     },
     "skills/principle-model-the-domain/SKILL.md": {
-      "action": "omit",
-      "blob": "88ba012f47bd51b2db0758c657610d56f871e1ba",
-      "reason": "not assigned in spec #1: duplicates domain-modeling"
+      "action": "copy",
+      "blob": "88ba012f47bd51b2db0758c657610d56f871e1ba"
     },
     "skills/principle-never-block-on-the-human/SKILL.md": {
-      "action": "omit",
-      "blob": "4f59bdc69f79d536b30b0014a563ed3be05b8b62",
-      "reason": "not assigned in spec #1: conflicts with the ask-before-irreversible rules"
+      "action": "copy",
+      "blob": "4f59bdc69f79d536b30b0014a563ed3be05b8b62"
     },
     "skills/principle-outcome-oriented-execution/SKILL.md": {
       "action": "copy",
@@ -656,39 +716,99 @@
       "blob": "852aab0340246c0d0dfd59ea6be962ce40a31272"
     },
     "skills/recall/SKILL.md": {
-      "action": "omit",
+      "action": "transform",
       "blob": "a4ce69d2516715d7205867072d3e00d399fb3419",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "edits": [
+        {
+          "find": "Transcripts live at `~/.cursor/projects/<slug>/agent-transcripts/<uuid>/<uuid>.jsonl`",
+          "replace": "Transcripts are pi session files at `~/.pi/agent/sessions/--<slug>--/<timestamp>_<uuid>.jsonl`",
+          "count": 1
+        },
+        {
+          "find": "Every line is one chat message.",
+          "replace": "Every line is one session entry. Read them with the pi-session-reader skill (`~/.pi/agent/skills/pi-session-reader/SKILL.md`), `--mode overview` first.",
+          "count": 1
+        },
+        {
+          "find": "is the `session-pickup` playbook, not this. Turning habits into a durable skill is `automate-me`.",
+          "replace": "is a direct read of that session file, not this.",
+          "count": 1
+        },
+        {
+          "find": "Spawn parallel subagents on a fast, cheap model, each taking a slice of the corpus.",
+          "replace": "Run this skill in the parent session: named agents cannot launch children. Launch parallel `scout` children with the `subagent` tool, each taking a slice of the corpus. A child sees only its task, so each task holds the session directory, its slice, the window, the topic, and the return schema in this step.",
+          "count": 1
+        },
+        {
+          "find": "Pick each subagent's reasoning level for the job, per the Subagents section of the **poteto-mode** skill.",
+          "replace": "The agent file owns the model.",
+          "count": 1
+        },
+        {
+          "find": "Spawn one investigator subagent per source, in agent mode because readonly strips MCP access, and ask each",
+          "replace": "Launch one investigator child per source (`github` for issues and PRs, `researcher` for other outside sources), with the topic, the window, and the source in its task, and ask each",
+          "count": 1
+        },
+        {
+          "find": "Skip an unavailable MCP and say so.",
+          "replace": "Skip an unavailable source and say so.",
+          "count": 1
+        }
+      ]
     },
     "skills/reflect/SKILL.md": {
-      "action": "omit",
+      "action": "transform",
       "blob": "e7bcc3aa18174a4103fdafdf947c8098cc0d8e16",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "edits": [
+        {
+          "find": "Read the whole transcript.",
+          "replace": "Read the whole transcript: this session's file under `~/.pi/agent/sessions/` (`$PI_SESSION_FILE` names it when set), with the pi-session-reader skill (`~/.pi/agent/skills/pi-session-reader/SKILL.md`).",
+          "count": 1
+        },
+        {
+          "find": "Never edit a skill under `plugins/cache/`. Before approval, show its destination, `.cursor/skills/<skill>/` or `~/.cursor/skills/<skill>/`.",
+          "replace": "Never edit an installed skill under `~/.agents/skills/`: `npx skills add` overwrites it. Before approval, show its destination, `.agents/skills/<skill>/` or `~/.pi/agent/skills/<skill>/`.",
+          "count": 1
+        }
+      ]
     },
     "skills/setup-pstack/SKILL.md": {
       "action": "omit",
       "blob": "7358536071ed21b257da26adc1aec452c3d46466",
-      "reason": "not assigned in spec #1: needs Cursor transcripts, cloud, rules, or Cursor agents"
+      "reason": "owner decision 2026-11-21: kept omitted: part of the Cursor orchestration layer"
     },
     "skills/sharpen/SKILL.md": {
-      "action": "omit",
-      "blob": "2a03402b704012a626e9351b4db9c05cfd3afd20",
-      "reason": "not reviewed yet"
+      "action": "copy",
+      "blob": "2a03402b704012a626e9351b4db9c05cfd3afd20"
     },
     "skills/show-me-your-work/SKILL.md": {
-      "action": "omit",
+      "action": "transform",
       "blob": "bf64d5de06efce56152c4a6030a084213c69b228",
-      "reason": "partial Cursor coupling (runs how/why/arena, .cursor paths, or Cursor transcripts); not in the spec #1 skill map"
+      "edits": [
+        {
+          "find": "Read this run's transcript under the active workspace's `agent-transcripts/` directory (the system prompt names the path). Don't glob across `~/.cursor/projects/*/`.",
+          "replace": "Read this run's pi session file under `~/.pi/agent/sessions/--<workspace path with dashes>--/` (`$PI_SESSION_FILE` names it when set) with the pi-session-reader skill (`~/.pi/agent/skills/pi-session-reader/SKILL.md`). Don't glob across `~/.pi/agent/sessions/*/`.",
+          "count": 1
+        },
+        {
+          "find": "spawn a subagent on another vendor's model than the one that did the work.",
+          "replace": "launch one `reviewer` child with the `subagent` tool on another model family than the one that did the work: pass an entry of the `allowed-models` list in `~/.pi/agent/agents/reviewer.md` as the child's `model`. The child sees only its task, so the task holds the absolute paths of the log and the session file.",
+          "count": 1
+        },
+        {
+          "find": "Pick each subagent's reasoning level for the job, per the Subagents section of the **poteto-mode** skill.",
+          "replace": "The `allowed-models` entry sets the reasoning level.",
+          "count": 1
+        }
+      ]
     },
     "skills/show-me-your-work/references/decision-log-template.tsv": {
-      "action": "omit",
-      "blob": "db220376ecb8c582a6a4f6575a8f26469603a38d",
-      "reason": "partial Cursor coupling (runs how/why/arena, .cursor paths, or Cursor transcripts); not in the spec #1 skill map"
+      "action": "copy",
+      "blob": "db220376ecb8c582a6a4f6575a8f26469603a38d"
     },
     "skills/show-me-your-work/scripts/log.sh": {
-      "action": "omit",
-      "blob": "052e53b7e1090579eaec1d3d59f7a1cd2f2e452a",
-      "reason": "partial Cursor coupling (runs how/why/arena, .cursor paths, or Cursor transcripts); not in the spec #1 skill map"
+      "action": "copy",
+      "blob": "052e53b7e1090579eaec1d3d59f7a1cd2f2e452a"
     },
     "skills/statechart/SKILL.md": {
       "action": "copy",
@@ -2708,19 +2828,40 @@
       "blob": "9559314668f6573e17db7c278d05f5776b235ebc"
     },
     "skills/swarm/SKILL.md": {
-      "action": "omit",
+      "action": "transform",
       "blob": "cf1deb77e2c7b83f9bda0551430ea166bf062977",
-      "reason": "Cursor-bound (Task, cloud, model slugs); ported in #14"
+      "edits": [
+        {
+          "find": "Pick the worker model from the `swarm workers` line in `~/.cursor/rules/pstack-models.mdc`. If the rule or that line is missing, use `claude-opus-5-5-high-fast`. For `auto` or `inherit-parent`, omit `model` so the workers run on the parent model. If the Task tool rejects a slug, use the default and say so. If it rejects the default, use the closest valid slug of the same family from its error message.",
+          "replace": "Run this skill in the parent session: named agents cannot launch children. Launch workers that write as `worker` children and workers that only verify or measure as `scout` children. For slices, the agent file owns the model.",
+          "count": 1
+        },
+        {
+          "find": "For a model race, name each arm's model up front. Pick each subagent's reasoning level for the job, per the Subagents section of the **poteto-mode** skill.",
+          "replace": "For a race, give each arm a different model family from the `allowed-models` list of its agent file (`~/.pi/agent/agents/<agent>.md`), passed as the child's `model`. The entry sets the reasoning level. When the list has fewer families than arms, reuse a family and say so. Name each arm's model up front.",
+          "count": 1
+        },
+        {
+          "find": "Spawn all N workers in one message with `subagent_type: generalPurpose`, `environment: \"cloud\"`, `run_in_background: true`, and the step 3 model, left unset for `auto` or `inherit-parent`. Use `environment: \"local\"` only when the worker needs access to something on the user's computer.",
+          "replace": "Launch the N workers with the `subagent` tool, each in its own local git worktree, with the step 3 model. Run at most 3 `worker` children at once (the host limit for children that build or test) and launch the rest in batches as slots free. `scout` children edit no file and launch together.",
+          "count": 1
+        },
+        {
+          "find": "When a worker must start from a non-default pushed branch, pass `cloud_base_branch`.",
+          "replace": "When a worker must start from a non-default branch, create its worktree from that branch.",
+          "count": 1
+        }
+      ]
     },
     "skills/tdd/SKILL.md": {
       "action": "omit",
       "blob": "ca6f24c963001d9d518db2936dfe3d12f29b4e94",
-      "reason": "plain, but the installed name `tdd` is mattpocock/skills tdd; shipping would collide"
+      "reason": "owner decision 2026-11-21: kept omitted for the name collision: installed `tdd` is mattpocock/skills tdd"
     },
     "skills/teach/SKILL.md": {
       "action": "omit",
       "blob": "6146b65c4543af52c2693e844fc0ac4e4c010fae",
-      "reason": "installed name `teach` is mattpocock/skills teach; shipping would collide (also runs how and why)"
+      "reason": "owner decision 2026-11-21: kept omitted for the name collision: installed `teach` is mattpocock/skills teach"
     },
     "skills/technical-writing/SKILL.md": {
       "action": "copy",

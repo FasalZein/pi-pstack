@@ -24,10 +24,10 @@ const PLAIN = [
   "principle-subtract-before-you-add", "principle-test-behavior-not-implementation",
   "principle-type-system-discipline",
 ];
-// Installed-name collisions (mattpocock tdd, teach) and the spec's "Not assigned" list.
+// Owner decision 2026-11-21 (#35): installed-name collisions and the Cursor orchestration layer stay omitted.
 const NEVER_SHIP = [
-  "tdd", "teach", "poteto-mode", "setup-pstack", "make-bot-ui", "recall", "reflect",
-  "automate-me", "principle-model-the-domain", "principle-never-block-on-the-human",
+  "tdd", "teach", "create-verification-skill", "architect",
+  "poteto-mode", "poteto-help", "setup-pstack", "automate-me", "make-bot-ui",
 ];
 // Added upstream after the first pin and shipped by owner decision in ticket #19.
 const FORMAL_VERIFICATION = ["create-formal-verification-skill", "maintain-formal-verification-skill", "statechart"];
@@ -37,10 +37,17 @@ const ADDED_PLAIN = ["benchmark-checklist", "correct", "in-your-own-words", "pri
 // Ported by owner decision in #34: `why` became plain upstream at 792440e; `no-comments` ships as a
 // transform that launches scout or worker, with upstream agents/comment-sicko.md as its reference.
 const PORTED = ["no-comments", "why"];
+// Ported by owner decision in #35: exact copies, and transforms that launch named pi agents.
+const COPIED_35 = ["blast-radius", "ketchup", "ketchup-video", "sharpen"];
+const TRANSFORMED_35 = [
+  "arena", "figure-it-out", "how", "interrogate", "maintain-verification-skill",
+  "recall", "reflect", "show-me-your-work", "swarm",
+];
 // Shipped path under skills/ -> upstream source, for the reviewed transforms only.
 const TRANSFORMED: Record<string, string> = {
   "no-comments/SKILL.md": "skills/no-comments/SKILL.md",
   "no-comments/references/comment-sicko.md": "agents/comment-sicko.md",
+  ...Object.fromEntries(TRANSFORMED_35.map((s) => [`${s}/SKILL.md`, `skills/${s}/SKILL.md`])),
 };
 const PINNED_COMMIT = "792440e8a560a4a3f63748cdee70491ecd412982";
 
@@ -74,9 +81,12 @@ describe("manifest", () => {
 describe("shipped skills", () => {
   const shipped = dirs(skillsDir);
 
-  test("are the plain skills minus collisions and unassigned skills, plus the skills added in #19 and #34", () => {
-    const expected = [...PLAIN.filter((s) => !NEVER_SHIP.includes(s)), ...FORMAL_VERIFICATION, ...ADDED_PLAIN, ...PORTED].sort();
-    expect(expected.length).toBe(34);
+  test("are the plain skills minus collisions, plus the skills added in #19, #34 and #35", () => {
+    const expected = [
+      ...PLAIN.filter((s) => !NEVER_SHIP.includes(s)), ...FORMAL_VERIFICATION, ...ADDED_PLAIN, ...PORTED,
+      ...COPIED_35, ...TRANSFORMED_35,
+    ].sort();
+    expect(expected.length).toBe(49);
     expect(shipped).toEqual(expected);
   });
 
