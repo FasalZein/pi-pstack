@@ -34,7 +34,7 @@ const FORMAL_VERIFICATION = ["create-formal-verification-skill", "maintain-forma
 // Also added upstream after the first pin; shipped by owner decision in ticket #19 (follow-up).
 // benchmark-checklist ships with principle-explain-the-number, which links to it.
 const ADDED_PLAIN = ["benchmark-checklist", "correct", "in-your-own-words", "principle-explain-the-number"];
-const PINNED_COMMIT = "c742dd61706fbacc1b95f1a20b7b988cf096ce6c";
+const PINNED_COMMIT = "792440e8a560a4a3f63748cdee70491ecd412982";
 
 const dirs = (dir: string) =>
   readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
@@ -115,13 +115,14 @@ describe("shipped skills", () => {
 
 describe("findForbidden", () => {
   // Real upstream text at the pin: each rule must catch the Cursor-bound skills it exists for.
-  // Upstream interrogate lost its literal Cursor terms at c742dd6 (#19); `how` and `setup-pstack`
-  // still cover every rule it covered (subagent_type, readonly, mdc, cursor-home, model-slug).
+  // Upstream interrogate lost its literal Cursor terms at c742dd6 (#19), and `how` lost `.mdc` and
+  // model slugs at 792440e; `how` and `setup-pstack` together still cover subagent_type, readonly,
+  // mdc, cursor-home, and model-slug.
   const upstream = (skill: string) => readFileSync(join(vendorDir, "skills", skill, "SKILL.md"), "utf8");
   const rulesIn = (text: string) => new Set(findForbidden(text).map((h) => h.rule));
 
   test.each<[string, Rule[]]>([
-    ["how", ["subagent_type", "readonly", "mdc", "model-slug"]],
+    ["how", ["subagent_type", "readonly"]],
     ["setup-pstack", ["mdc", "cursor-home", "model-slug"]],
   ])("flags upstream %s", (skill, rules) => {
     const found = rulesIn(upstream(skill));
