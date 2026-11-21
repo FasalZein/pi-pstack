@@ -37,7 +37,11 @@ const ADDED_PLAIN = ["benchmark-checklist", "correct", "in-your-own-words", "pri
 // Ported by owner decision in #34: `why` became plain upstream at 792440e; `no-comments` ships as a
 // transform that launches scout or worker, with upstream agents/comment-sicko.md as its reference.
 const PORTED = ["no-comments", "why"];
-const TRANSFORMED = ["skills/no-comments/SKILL.md", "agents/comment-sicko.md"];
+// Shipped path under skills/ -> upstream source, for the reviewed transforms only.
+const TRANSFORMED: Record<string, string> = {
+  "no-comments/SKILL.md": "skills/no-comments/SKILL.md",
+  "no-comments/references/comment-sicko.md": "agents/comment-sicko.md",
+};
 const PINNED_COMMIT = "792440e8a560a4a3f63748cdee70491ecd412982";
 
 const dirs = (dir: string) =>
@@ -100,18 +104,17 @@ describe("shipped skills", () => {
   });
 
   test("keep upstream text byte for byte, except the reviewed transforms", () => {
-    const sources = new Map(Object.entries(manifest.files).map(([source, entry]) => [("to" in entry && entry.to) || source, source]));
     for (const name of shipped) {
       for (const file of files(join(skillsDir, name))) {
         const rel = file.slice(skillsDir.length + 1);
-        const source = sources.get(`skills/${rel}`);
-        expect(source, rel).toBeDefined();
-        if (manifest.files[source!].action === "transform") {
-          expect(TRANSFORMED, rel).toContain(source);
+        if (rel in TRANSFORMED) {
+          const entry = manifest.files[TRANSFORMED[rel]];
+          expect(entry?.action, rel).toBe("transform");
+          expect(("to" in entry && entry.to) || TRANSFORMED[rel], rel).toBe(`skills/${rel}`);
           continue;
         }
-        expect(manifest.files[source!].action, rel).toBe("copy");
-        expect(readFileSync(file).equals(readFileSync(join(vendorDir, source!))), rel).toBe(true);
+        expect(manifest.files[`skills/${rel}`]?.action, rel).toBe("copy");
+        expect(readFileSync(file).equals(readFileSync(join(vendorDir, "skills", rel))), rel).toBe(true);
       }
     }
   });

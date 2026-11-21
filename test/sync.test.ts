@@ -271,7 +271,44 @@ describe("runSync fails closed", () => {
         "agents/a.md": { action: "copy", blob: blob(body), to: "skills/a/SKILL.md" },
         "skills/a/SKILL.md": { action: "copy", blob: blob(body) },
       }),
-      /skills\/a\/SKILL\.md already ships from another entry/,
+      /skills\/a\/SKILL\.md already ships from/,
+    );
+  });
+
+  test.each([
+    ["a parent-directory segment", "skills/../outside.md"],
+    ["a dot segment", "skills/./a/SKILL.md"],
+    ["a repeated separator", "skills//a/SKILL.md"],
+    ["a trailing separator", "skills/a/"],
+    ["an absolute path", "/skills/a/SKILL.md"],
+    ["a null", null],
+  ])("when a `to` target has %s", (_, to) => {
+    expectFailure(
+      { "agents/a.md": body },
+      manifest({ "agents/a.md": { action: "copy", blob: blob(body), to } as never }),
+      /agents\/a\.md: `to` must be a canonical relative path|only files under skills\/ can ship/,
+    );
+  });
+
+  test("when two targets differ only in case", () => {
+    expectFailure(
+      { "agents/a.md": body, "skills/a/SKILL.md": body },
+      manifest({
+        "agents/a.md": { action: "copy", blob: blob(body), to: "skills/A/skill.md" },
+        "skills/a/SKILL.md": { action: "copy", blob: blob(body) },
+      }),
+      /already ships from/,
+    );
+  });
+
+  test("when a target lies beneath another file target", () => {
+    expectFailure(
+      { "agents/a.md": body, "skills/a/SKILL.md": body },
+      manifest({
+        "agents/a.md": { action: "copy", blob: blob(body), to: "skills/a/SKILL.md/ref.md" },
+        "skills/a/SKILL.md": { action: "copy", blob: blob(body) },
+      }),
+      /ships beneath the file target of skills\/a\/SKILL\.md/,
     );
   });
 });
