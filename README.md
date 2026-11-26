@@ -6,10 +6,6 @@ Subagent package: this repo targets **edxeth/pi-subagents** (`https://github.com
 
 Status: the spec is issue #1. 49 skills ship (see Shipped skills and sync). The stage map in pi-agent-config, `docs/stage-map.md`, holds their routes. A route names the stage and the agent that load a skill.
 
-## Trials
-
-Every map change runs as a paired trial on real past briefs before it lands. See [`trials/README.md`](trials/README.md) for the procedure and `trials/records/ticket-3/` for an example.
-
 Upstream license: MIT, Copyright (c) 2026 Lauren Tan.
 
 ## Shipped skills and sync
