@@ -1,6 +1,6 @@
 # DESIGN: the live chart page (skills/statechart/assets/chart.html)
 
-The page takes its look from the state-machine page of the implicit-to-explicit skill, whose DESIGN.md (repository AI/Skills, branch viewer-page, `DESIGN.md`) the owner approved on 2026-11-30. Taken over unchanged, copied into this file because the two pages live in two repositories:
+The page takes its look from the state-machine page of the implicit-to-explicit skill, whose DESIGN.md (at the root of the implicit-to-explicit repository) the owner approved on 2026-11-30. Taken over unchanged, copied into this file because the two pages live in two repositories:
 - Direction: calm and exact; Instrument Sans with JetBrains Mono for ids, model values and rule names; a cool grey ramp (OKLCH, hue 260) with one blue accent; colour only on marks, each mark with an icon and words.
 - Tokens, both themes, following the system setting: the same values (bg, surface, sunken, line, text, muted, faint, accent, red, amber, green).
 - Type scale, weights 400/500/600, radius 6/8/12, the 4px spacing grid, the card, chip, button and copy-reference styles.
