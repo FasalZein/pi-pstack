@@ -296,13 +296,17 @@ const MARK = { breaks: ["Breaks a rule here", "red", "warning"], mayBreak: ["Bre
 // place: "band" | "column" | null (null: the page picks); folded: the chart shows the overview by phase
 const ui = { place: null, folded: false, mode: "explore", picked: false, sel: null, step: null, path: 0, at: 0, phases: new Set(), query: "", zoom: null };
 function set(patch, opts) { Object.assign(ui, patch); writeHash(); update(opts || {}); }
+// The panel shows a phase when the reader keeps exactly one phase and has picked no state, step or path.
+function phaseShown() { return ui.mode === "explore" && !ui.picked && !ui.step && ui.phases.size === 1 ? GROUP.get([...ui.phases][0]) || null : null; }
 function writeHash() {
-  const hsh = ui.mode === "play" ? "path/" + encodeURIComponent(D.paths[ui.path].rule) + "/" + ui.at : ui.step ? ui.step : ui.sel || "";
+  const ph = phaseShown();
+  const hsh = ui.mode === "play" ? "path/" + encodeURIComponent(D.paths[ui.path].rule) + "/" + ui.at : ui.step ? ui.step : ph ? "phase/" + encodeURIComponent(ph.name) : ui.sel || "";
   if (location.hash.slice(1) !== hsh) history.replaceState(null, "", hsh ? "#" + hsh : location.pathname + location.search);
 }
 function readHash() {
   const raw = decodeURIComponent(location.hash.slice(1)); let m;
   if ((m = /^path\/(.+)\/(\d+)$/.exec(raw))) { const i = D.paths.findIndex((p) => p.rule === m[1]); if (i >= 0) return { mode: "play", path: i, at: Math.min(+m[2], D.paths[i].steps.length - 1), sel: null, step: null }; }
+  if ((m = /^phase\/(.+)$/.exec(raw)) && GROUP.has(m[1])) return { mode: "explore", picked: false, sel: (D.states.find((s) => s.start) || D.states[0] || {}).id || null, step: null, phases: new Set([m[1]]) };
   if (ST.has(raw)) return { mode: "explore", picked: true, sel: raw, step: null };
   if (STEP.has(raw)) return { mode: "explore", sel: null, step: raw };
   return { mode: "explore", picked: false, sel: (D.states.find((s) => s.start) || D.states[0] || {}).id || null, step: null };
@@ -362,10 +366,17 @@ function cleanSvg(text) {
   }
   return document.importNode(s, true);
 }
+// The page colours a drawing itself, in both themes: the colours Pele wrote into a state for the report's picture go, and a state's own box carries the class the theme paints.
+function mapSvg(text) {
+  const s = cleanSvg(text);
+  s.querySelectorAll(":is(.pele-node,.pele-cluster) [style]").forEach((e) => e.removeAttribute("style"));
+  s.querySelectorAll(":is(.pele-node,.pele-cluster)>rect").forEach((r) => r.classList.add("box"));
+  return s;
+}
 const nodeEl = (sid) => svg.querySelector('[data-id="' + CSS.escape(nodeOf.get(sid)) + '"]:is(.pele-node,.pele-cluster)');
 const edgeEls = (eid) => svg.querySelectorAll('[data-edge="' + CSS.escape(eid) + '"]');
 function buildMap() {
-  svg = cleanSvg(M.svg); svg.classList.add("map-svg"); svg.setAttribute("role", "group");
+  svg = mapSvg(M.svg); svg.classList.add("map-svg"); svg.setAttribute("role", "group");
   svg.setAttribute("aria-label", "Map: " + plural(D.states.length, "state") + ", " + plural(M.edges.length, "arrow") + ". Tab to a state or an arrow, Enter shows it.");
   for (const [nid, sid] of Object.entries(M.nodes)) {
     const g = svg.querySelector('[data-id="' + CSS.escape(nid) + '"]:is(.pele-node,.pele-cluster)'); if (!g) throw new Error("chart: no SVG node " + nid);
@@ -461,7 +472,7 @@ function choosePlace(p) { ui.place = p; applyPlace(); update({ camera: true }); 
 let miniEl = null, miniView = null, miniSize = [0, 0];
 function buildMini() {
   const k = Math.min(180 / size[0], 130 / size[1]); miniSize = [Math.round(size[0] * k), Math.round(size[1] * k)];
-  const s = cleanSvg(M.svg); s.setAttribute("width", miniSize[0]); s.setAttribute("height", miniSize[1]); s.removeAttribute("role");
+  const s = mapSvg(M.svg); s.setAttribute("width", miniSize[0]); s.setAttribute("height", miniSize[1]); s.removeAttribute("role");
   miniView = h("div", { class: "mini-view" });
   const next = h("div", { class: "mini", title: "Where you are in the whole chart. Click or drag to move." }); next.append(s, miniView); next.hidden = true;
   next.style.width = miniSize[0] + "px"; next.style.height = miniSize[1] + "px";
@@ -493,7 +504,7 @@ function updateMini() {
 /* ---------- folded: the overview by phase ---------- */
 let ovSvg = null;
 function buildOverview() {
-  const o = D.overview; const s = cleanSvg(o.svg); s.classList.add("map-svg", "ov-svg"); s.setAttribute("role", "group"); s.setAttribute("aria-label", "Overview by phase. Tab to a phase, Enter opens it.");
+  const o = D.overview; const s = mapSvg(o.svg); s.classList.add("map-svg", "ov-svg"); s.setAttribute("role", "group"); s.setAttribute("aria-label", "Overview by phase. Tab to a phase, Enter opens it.");
   for (const [nid, key] of Object.entries(o.nodes)) {
     const g = s.querySelector('.pele-node[data-id="' + CSS.escape(nid) + '"]'); if (!g) continue;
     const box = g.querySelector("rect"); if (box) box.classList.add("box");
@@ -552,7 +563,7 @@ function finder() {
   return h("div", null,
     h("div", { class: "finder" }, h("label", { class: "search" }, icon("magnifying-glass", 15), input),
       D.groups.length ? h("div", { class: "phases", role: "group", "aria-label": "Show only states of a phase" }, h("span", { class: "small muted" }, "Phases:"),
-        D.groups.map((g) => h("button", { type: "button", class: "phase", "data-k": "ph-" + g.name, "aria-pressed": String(ui.phases.has(g.name)), onclick: () => { if (ui.folded) { openPhase(g.name); return; } const p = new Set(ui.phases); p.has(g.name) ? p.delete(g.name) : p.add(g.name); set({ phases: p }, { hitsOnly: true }); } },
+        D.groups.map((g) => h("button", { type: "button", class: "phase", "data-k": "ph-" + g.name, "aria-pressed": String(ui.phases.has(g.name)), onclick: () => { if (ui.folded) { openPhase(g.name); return; } const p = new Set(ui.phases); p.has(g.name) ? p.delete(g.name) : p.add(g.name); set({ phases: p }, {}); } },
           h("span", { class: "sw " + g.color, "aria-hidden": "true" }), g.name, h("span", { class: "muted num" }, String(D.states.filter((s) => s.group === g.name).length))))) : null),
     h("div", { class: "hits", id: "hits", "aria-live": "polite" }));
 }
@@ -567,6 +578,7 @@ function fillHits() {
 
 /* ---------- panels ---------- */
 function marksEl(s) { return s.marks.map((m) => h("span", { class: "chip " + MARK[m][1] }, icon(MARK[m][2], 14), MARK[m][0] + (m === "breaks" || m === "mayBreak" ? ": " + s.breaks.map((n) => ruleWords(D.rules.find((r) => r.name === n) || { name: n })).join(", ") : ""))); }
+const swatch = (g) => h("span", { class: "sw " + g.color, "aria-hidden": "true", style: "width:10px;height:10px;border-radius:2px;display:inline-block;border:1px solid var(--line-strong)" });
 function stateBtn(id) { const s = ST.get(id); return h("button", { type: "button", class: "linkbtn", onclick: () => pickState(id) }, where(s)); }
 function moveList(list, dir) {
   if (!list.length) return h("p", { class: "small muted" }, dir === "out" ? "No step leaves this state in the chart." : "No step leads here: it is where the system starts.");
@@ -586,7 +598,7 @@ function statePanel(s) {
     h("div", { class: "p-head" }, h("div", { class: "p-title" },
       s.region || s.parent ? h("span", { class: "crumb" }, [s.region ? "Region " + s.region : null, s.parent ? "inside " + name(ST.get(s.parent)) : null].filter(Boolean).join(", ")) : null,
       h("h2", null, s.label),
-      h("div", { class: "chips" }, s.start ? h("span", { class: "chip" }, "Start") : null, g ? h("span", { class: "chip" }, h("span", { class: "sw " + g.color, style: "width:10px;height:10px;border-radius:2px;display:inline-block;border:1px solid var(--line-strong)" }), "Phase " + g.name) : null, marksEl(s))),
+      h("div", { class: "chips" }, s.start ? h("span", { class: "chip" }, "Start") : null, g ? h("span", { class: "chip" }, swatch(g), "Phase " + g.name) : null, marksEl(s))),
       copyBtn(refState(s), "state")),
     s.modelStates > 1 ? h("p", { class: "small muted num" }, "Stands for " + plural(s.modelStates, "model state") + ".") : null,
     kids.length ? h("p", { class: "small" }, "Inside it: ", kids.map((c, i) => [i ? ", " : "", stateBtn(c.id)])) : null,
@@ -594,6 +606,16 @@ function statePanel(s) {
       h("section", { "aria-labelledby": "go-h" }, h("h3", { id: "go-h" }, "Where it can go"), moveList(out.get(s.id) || [], "out")),
       h("section", { "aria-labelledby": "in-h" }, h("h3", { id: "in-h" }, "How one gets here"), moveList(into.get(s.id) || [], "in"))),
     forAgent(s)];
+}
+// A phase opened from the overview or kept alone: its name and colour, its count, its states as rows (states with a mark first).
+function phasePanel(g) {
+  const all = D.states.filter((s) => s.group === g.name); const rows = all.filter((s) => s.marks.length).concat(all.filter((s) => !s.marks.length));
+  return [
+    h("div", { class: "p-head" }, h("div", { class: "p-title" }, h("span", { class: "crumb" }, "A phase"), h("h2", null, g.name),
+      h("div", { class: "chips" }, h("span", { class: "chip" }, swatch(g), plural(all.length, "state"))))),
+    h("section", { "aria-labelledby": "ph-h" }, h("h3", { id: "ph-h" }, "Its states"),
+      h("ul", { class: "moves" }, rows.map((s) => h("li", null, h("button", { type: "button", class: "mv", "data-k": "pst-" + s.id, onclick: () => pickState(s.id) },
+        h("span", null, where(s)), h("span", { class: "chips" }, marksEl(s)))))))];
 }
 function stepPanel(t) {
   const e = edgeOfStep.get(t.id); const also = e ? e.steps.filter((x) => x !== t.id).map((x) => STEP.get(x)) : [];
@@ -723,7 +745,7 @@ function fillModes() {
 function fillPanel() {
   if (ui.folded) { panelEl.replaceChildren(fsClose,h("p", null, "The chart has " + plural(D.states.length, "state") + " in " + plural(D.groups.length, "phase") + ", too many to read at once. Pick a phase on the map to open it at a readable size, or play a path from the verdict."), legendNote()); return; }
   const p = curPath();
-  const kids = p ? playPanel() : ui.step && STEP.has(ui.step) ? stepPanel(STEP.get(ui.step)) : ui.sel && ST.has(ui.sel) ? statePanel(ST.get(ui.sel)) : [h("p", { class: "muted" }, "Pick a state or an arrow on the map.")];
+  const kids = p ? playPanel() : ui.step && STEP.has(ui.step) ? stepPanel(STEP.get(ui.step)) : phaseShown() ? phasePanel(phaseShown()) : ui.sel && ST.has(ui.sel) ? statePanel(ST.get(ui.sel)) : [h("p", { class: "muted" }, "Pick a state or an arrow on the map.")];
   panelEl.replaceChildren(fsClose, ...[].concat(kids).flat().filter(Boolean));
 }
 function legendNote() { return h("p", { class: "small muted" }, "A phase with a ! holds a state that breaks a rule; the number on an arrow counts the steps between two phases."); }
@@ -750,7 +772,8 @@ if (D.overview) ovSvg = buildOverview();
 applyPlace();
 if (ui.folded) { frameEl.replaceChildren(ovSvg); fitOverview(); }
 update({ camera: location.hash.length > 1 });
-window.addEventListener("hashchange", () => { Object.assign(ui, readHash()); unfold(); update({ camera: true }); });
+if (phaseShown()) openPhase(phaseShown().name);
+window.addEventListener("hashchange", () => { Object.assign(ui, readHash()); unfold(); update({ camera: true }); if (phaseShown()) openPhase(phaseShown().name); });
 fsPaint();
 let rz = 0; window.addEventListener("resize", () => { cancelAnimationFrame(rz); rz = requestAnimationFrame(() => { if (applyPlace()) update({}); if (ui.folded) fitOverview(); updateMini(); }); });
 
