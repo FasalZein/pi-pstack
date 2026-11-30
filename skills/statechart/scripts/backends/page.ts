@@ -548,15 +548,20 @@ export async function writePage(
     console.error(line);
     return line;
   }
-  let page;
+  // Writing is part of the page: a failed write removes the page files that this attempt created.
+  const created: string[] = [];
   try {
-    page = buildPage(dir, parts, names, pele);
+    const page = buildPage(dir, parts, names, pele);
+    for (const [name, text] of [["chart.json", `${JSON.stringify(page.data, null, 2)}\n`], ["chart.html", page.html]]) {
+      const file = path.join(dir, name);
+      fs.writeFileSync(file, text, { flag: "wx" });
+      created.push(file);
+    }
   } catch (error) {
+    for (const file of created) fs.rmSync(file, { force: true });
     const line = `No chart.html or chart.json: ${firstLine(error)}. Show the user chart.mmd instead; report.md and chart.mmd are written.`;
     console.error(line);
     return line;
   }
-  fs.writeFileSync(path.join(dir, "chart.json"), `${JSON.stringify(page.data, null, 2)}\n`, { flag: "wx" });
-  fs.writeFileSync(path.join(dir, "chart.html"), page.html, { flag: "wx" });
   return undefined;
 }

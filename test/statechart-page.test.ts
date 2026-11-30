@@ -528,3 +528,27 @@ describe("a long chart inside the budget", () => {
     expect(contractErrors(page!.data)).toEqual([]);
   }, 60_000);
 });
+
+// Requirement (contract: the command "keeps writing report.md, chart.mmd and tlc.out exactly as today"): a failure
+// while writing chart.json or chart.html is a page failure: one warning, no page file left, and no throw, so the
+// worker still publishes the checker's files.
+describe("a page write that fails", () => {
+  for (const blocked of ["chart.json", "chart.html"])
+    test(`writing ${blocked} fails`, async () => {
+      const { result, view } = build(BASE);
+      const compiled = compile(result, view);
+      const tmp = mkdtempSync(join(tmpdir(), "statechart-badwrite-"));
+      try {
+        for (const [name, parts] of compiled.files) writeFileSync(join(tmp, name), [...parts].join("") + "\n");
+        const before = readdirSync(tmp).sort();
+        // A folder in the way: the write of that file fails (EEXIST), as a full disk would.
+        mkdirSync(join(tmp, blocked));
+        const said = await writePage(tmp, compiled.page!, { spec: "Gen.tla", config: "Gen.cfg" }, lazyPele);
+        expect(said).toMatch(/^No chart\.html or chart\.json: .*report\.md and chart\.mmd are written\.$/);
+        rmSync(join(tmp, blocked), { recursive: true });
+        expect(readdirSync(tmp).sort()).toEqual(before);
+      } finally {
+        rmSync(tmp, { recursive: true, force: true });
+      }
+    });
+});
