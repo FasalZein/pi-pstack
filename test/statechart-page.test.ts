@@ -115,9 +115,10 @@ const scriptText = (html: string) => {
 let pele: Pele;
 const lazyPele = async () => (pele ??= await loadPele());
 
-// Hostile text: HTML, script endings, quotes, newlines and Mermaid syntax.
+// Hostile text: HTML, script endings, quotes, newlines, Mermaid syntax, and the patterns of a String.replace
+// replacement string ($&, $`, $', $$), which once wrote the data's own markup into the page.
 const hostile = fc
-  .array(fc.constantFrom("<", "</script>", "<!--", '"', "'", "\n", "-->", ":", ";", "#", "[*]", "{", "}", "%%", "&amp;", "a", "b", "é", " ", "state", "\\"), { minLength: 1, maxLength: 5 })
+  .array(fc.constantFrom("<", "</script>", "<!--", '"', "'", "\n", "-->", ":", ";", "#", "[*]", "{", "}", "%%", "&amp;", "a", "b", "é", " ", "state", "\\", "$", "$&", "$`", "$'", "$$", "\u2028"), { minLength: 1, maxLength: 5 })
   .map((parts) => parts.join(""));
 const RULE: Rule = { kind: "invariant", name: "Inv" };
 const PROP: Rule = { kind: "property", name: "Live" };

@@ -493,7 +493,8 @@ export function fillTemplate(template: string, data: PageData) {
   const parts = template.split(SLOT);
   if (parts.length !== 2) fail(`the template must hold ${SLOT} once, it holds it ${parts.length - 1} times`);
   const json = JSON.stringify(data).replaceAll("<", "\\u003c");
-  return parts[0] + SLOT.replace("></", `>${json}</`) + parts[1];
+  // Plain concatenation: as a String.replace replacement, $& or $` in the data would be patterns.
+  return parts[0] + SLOT.slice(0, -"</script>".length) + json + "</script>" + parts[1];
 }
 
 export const TEMPLATE = path.join(import.meta.dirname, "..", "..", "assets", "chart.html");
