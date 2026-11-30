@@ -4,7 +4,7 @@
 // Usage: bun scripts/sync.ts [--check]
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, posix, relative, resolve } from "node:path";
+import { dirname, join, posix, relative, resolve, sep } from "node:path";
 
 export type Edit = { find: string; replace: string; count: number };
 
@@ -43,16 +43,25 @@ export function gitBlobSha(bytes: Buffer): string {
   return createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
 }
 
-/** The files under `dir`. With `noLinks`, a symlink is an error (a local file must be the file itself). */
+/**
+ * The files under `dir`. With `noLinks`, a symlink is an error (a local file must be the file itself), and so is an
+ * entry whose path is not canonical: a backslash in a name (one legal file name on POSIX, which would read as other
+ * folders), or an empty, `.` or `..` component.
+ */
 function listFiles(dir: string, noLinks?: { label: string }): string[] {
   if (!existsSync(dir)) return [];
   const entries = readdirSync(dir, { recursive: true, withFileTypes: true });
   if (noLinks)
-    for (const d of entries)
-      if (d.isSymbolicLink()) {
-        const path = relative(dir, join(d.parentPath, d.name)).split("\\").join("/");
+    for (const d of entries) {
+      const parts = relative(dir, join(d.parentPath, d.name)).split(sep);
+      const path = parts.join("/");
+      if (parts.some((s) => s.includes("\\")))
+        throw new Error(`${noLinks.label}/${path}: a local file name cannot hold a backslash; rename it`);
+      if (parts.some((s) => s === "" || s === "." || s === ".."))
+        throw new Error(`${noLinks.label}/${path}: a local path must be canonical`);
+      if (d.isSymbolicLink())
         throw new Error(`${noLinks.label}/${path}: a symlink cannot ship; put the file itself under ${noLinks.label}/`);
-      }
+    }
   return entries
     .filter((d) => d.isFile())
     .map((d) => relative(dir, join(d.parentPath, d.name)).split("\\").join("/"))

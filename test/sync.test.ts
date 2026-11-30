@@ -415,6 +415,20 @@ describe("runSync local files", () => {
     expect(existsSync(fx.outDir)).toBe(false);
   });
 
+  // Requirement (A-12): a local entry whose name holds a backslash is refused before anything is read or written; on
+  // POSIX it is one legal file name that the old listing rewrote into a path of other folders.
+  test("refuses a local file name with a backslash before writing", () => {
+    const a = "a\n";
+    const fx = fixture({ "skills/a/SKILL.md": a });
+    const localDir = localFixture(fx, { "skills/a/assets/page.html": "<p>local</p>\n" });
+    writeFileSync(join(localDir, "skills\\a\\assets\\other.html"), "elsewhere\n");
+    const m = manifest({ "skills/a/SKILL.md": { action: "copy", blob: blob(a) } });
+    expect(() => runSync({ vendorDir: fx.vendorDir, localDir, outDir: fx.outDir, mode: "write", manifest: m })).toThrow(
+      /local\/skills\\a\\assets\\other\.html: a local file name cannot hold a backslash/,
+    );
+    expect(existsSync(fx.outDir)).toBe(false);
+  });
+
   test("refuses a local file outside skills/", () => {
     const fx = fixture({});
     const localDir = localFixture(fx, { "README.md": "x\n" });
