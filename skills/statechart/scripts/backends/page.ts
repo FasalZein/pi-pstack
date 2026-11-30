@@ -322,17 +322,27 @@ export function pageData({ result, chart, labels, walked, found, view }: PagePar
     });
   }
   const says = view.rules ?? {};
+  // The count of the checked graph, as report.md gives it. Over the budget, TLC's count when it counted every state;
+  // when it stopped before that, the count is unknown and modelStates is the least it can be: the budget plus one.
+  const st = result.states;
+  const counted = st.complete && !st.cut && st.distinct > CHART_STATES;
+  let drawnModel = 0;
+  for (const s of result.graph.states.values()) if (!s.past && !s.excluded) drawnModel++;
+  const modelStates = result.paths === undefined ? drawnModel : counted ? st.distinct : CHART_STATES + 1;
+  const partial =
+    result.paths !== undefined
+      ? `TLC reached ${counted ? `${st.distinct} states, more than` : "more states than"} the chart's budget of ${CHART_STATES}, so the chart shows only the paths to the rules that break.`
+      : result.drawing
+        ? `TLC stopped the drawing run with exit ${result.drawing.status}, so the chart shows only the states that it reached before it stopped.`
+        : null;
   const data: Omit<PageData, "maps" | "overview"> = {
     schema: SCHEMA,
     title: chart.title ?? result.spec.module,
     spec: files.spec,
     config: files.config,
     engine: files.engine,
-    counts: { modelStates: result.states.distinct, chartStates: states.filter((s) => !s.composite).length },
-    partial:
-      result.paths === undefined
-        ? null
-        : `TLC reached ${result.states.distinct} states, more than the chart's budget of ${CHART_STATES}, so the chart shows only the paths to the rules that break.`,
+    counts: { modelStates, chartStates: states.filter((s) => !s.composite).length },
+    partial,
     rules: [...result.rules, ...result.properties].map(({ rule, outcome }) => ({
       name: rule.name,
       kind: rule.kind,

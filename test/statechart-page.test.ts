@@ -31,7 +31,8 @@ export function contractErrors(d: PageData): string[] {
   const regions = [...new Set(d.states.map((s) => s.region))];
   check(d.counts.chartStates === leaves.length, "chartStates counts the states that are not parents");
   // The budget of the chart is 500 model states (SKILL.md); above it the chart is partial and says so.
-  check((d.partial === null) === (d.counts.modelStates <= 500), "partial exactly when TLC went over the budget");
+  // A drawing run that stopped early is partial too, with a count within the budget.
+  check(d.counts.modelStates <= 500 || d.partial !== null, "partial when TLC went over the budget");
   for (const s of d.states) {
     check(s.group === null || groups.has(s.group), "group resolves: " + s.group);
     for (const b of s.breaks) check(rules.has(b), "rule resolves: " + b);
@@ -551,4 +552,34 @@ describe("a page write that fails", () => {
         rmSync(tmp, { recursive: true, force: true });
       }
     });
+});
+
+// Requirement (A-5): counts.modelStates and the partial sentence give the count of the checked graph, as report.md
+// does, never the count of a verdict search that stopped early; no sentence says a smaller number exceeds the budget.
+describe("the model count", () => {
+  const dataOf = (change: (r: CheckResult) => void, s = BASE) => {
+    const { result, view } = build(s);
+    change(result);
+    return pageData(compile(result, view).page!, { spec: "Gen.tla", config: "Gen.cfg", engine: "TLC" }).data;
+  };
+  test("a full chart counts the checked graph, not a verdict search that stopped at 2", () => {
+    const d = dataOf((r) => (r.states = { ...r.states, distinct: 2 }));
+    expect(d.counts.modelStates).toBe(3);
+    expect(d.partial).toBeNull();
+  });
+  test("a partial chart whose verdict search stopped at 3 never says 3 states exceed the budget", () => {
+    const d = dataOf((r) => (r.states = { distinct: 3, initial: 1, complete: false, cut: false }), { ...BASE, partial: true });
+    expect(d.partial).not.toBeNull();
+    expect(d.partial).not.toMatch(/\b3 states/);
+    expect(d.counts.modelStates).toBeGreaterThan(500);
+  });
+  test("a partial chart with a complete count gives that count", () => {
+    const d = dataOf((r) => (r.states = { distinct: 777, initial: 1, complete: true, cut: false }), { ...BASE, partial: true });
+    expect(d.counts.modelStates).toBe(777);
+    expect(d.partial).toMatch(/777 states, more than/);
+  });
+  test("a drawing run that stopped early says so", () => {
+    const d = dataOf((r) => (r.drawing = { status: 12 }));
+    expect(d.partial).toMatch(/stopped the drawing run with exit 12/);
+  });
 });
