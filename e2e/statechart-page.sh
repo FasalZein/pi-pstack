@@ -49,6 +49,8 @@ flow statechart-large "$out/large"
 # Phases with grouped parents: the phase buttons, the phase panel and the fold count states as the overview does.
 chart "$repo/e2e/JobQueue.tla" --view "$repo/e2e/jobqueue-parents.mjs" --out "$out/parents"
 flow statechart-parents "$out/parents"
+# Leaving a phase by "Show all states", a cleared address or a new address restores the whole place.
+flow statechart-phase-leave "$out/parents"
 chart "$repo/e2e/Sync.tla" --view "$repo/e2e/sync-view.mjs" --out "$out/sync"
 flow statechart-sync "$out/sync"
 chart "$repo/e2e/Dup.tla" --out "$out/dup"

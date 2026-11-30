@@ -315,7 +315,9 @@ function writeHash() {
 const ruleOf = (p) => D.rules.find((r) => r.name === p.rule && (!p.ruleKind || r.kind === p.ruleKind));
 const pathOf = (r) => D.paths.findIndex((p) => p.rule === r.name && (!p.ruleKind || p.ruleKind === r.kind));
 const pathAddr = (p) => "path/" + encodeURIComponent(p.rule) + (D.paths.filter((q) => q.rule === p.rule).length > 1 ? "/" + p.ruleKind : "");
-function readHash() {
+// The whole place an address names: each route sets every part of it, so nothing of the place before stays behind.
+function readHash() { return Object.assign({ mode: "explore", picked: false, sel: null, step: null, path: 0, at: 0, phases: new Set() }, readRoute()); }
+function readRoute() {
   // A mistyped or truncated link (#%E0) is read as it stands, not a reason to stop the page.
   let raw = location.hash.slice(1), m; try { raw = decodeURIComponent(raw); } catch {}
   if ((m = /^path\/(.+?)(?:\/(invariant|deadlock|property))?\/(\d+)$/.exec(raw))) { const i = D.paths.findIndex((p) => p.rule === m[1] && (!m[2] || p.ruleKind === m[2])); if (i >= 0) return { mode: "play", path: i, at: Math.min(+m[3], D.paths[i].steps.length - 1), sel: null, step: null }; }
@@ -595,7 +597,7 @@ function fillHits() {
   box.hidden = false;
   box.replaceChildren(...[h("span", { class: "num" }, m.length ? plural(m.length, "state matches", "states match") + (m.length > 8 ? "; the first 8:" : ":") : "No state matches."),
     m.slice(0, 8).map((id) => h("button", { type: "button", class: "hit-btn", "data-k": "hit-" + id, onclick: () => pickState(id) }, h("span", { class: "mono" }, id), where(ST.get(id)))),
-    h("button", { type: "button", class: "linkbtn", onclick: () => { ui.query = ""; const f = document.getElementById("find"); if (f) f.value = ""; set({ phases: new Set() }, { hitsOnly: true }); } }, "Show all states")].flat());
+    h("button", { type: "button", class: "linkbtn", onclick: () => { ui.query = ""; const f = document.getElementById("find"); if (f) f.value = ""; set({ phases: new Set() }, {}); } }, "Show all states")].flat());
 }
 
 /* ---------- panels ---------- */
