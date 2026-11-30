@@ -73,7 +73,7 @@ flow statechart-login "$out/login"
 # A chart with no state: Explore does nothing harmful.
 chart "$corpus/CounterInitPastHolds/CounterInitPastHolds.tla" --out "$out/empty"
 flow statechart-empty "$out/empty"
-# Rules that were not checked are not counted as checked.
+# Rules that were not checked are not counted as checked. A partial chart (the drawing run stopped) counts only the chart states it draws.
 chart "$corpus/CounterGuard/CounterGuard.tla" --out "$out/guard"
 flow statechart-verdict "$out/guard"
 echo PASS

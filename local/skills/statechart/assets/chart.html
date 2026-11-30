@@ -341,9 +341,9 @@ function header() {
   const c = D.counts;
   return h("header", { class: "phead" }, h("h1", null, D.title),
     h("div", { class: "meta-line" }, h("span", null, "Checked ", h("span", { class: "mono" }, D.spec), " with ", h("span", { class: "mono" }, D.config)), h("span", null, D.engine),
-      h("span", { class: "num" }, plural(c.modelStates, "model state") + ", drawn as " + plural(c.chartStates, "chart state"))),
-    D.partial ? h("div", { class: "card partial", role: "note" }, h("p", null, h("strong", null, "This chart shows only part of the model. "), D.partial),
-      h("p", { class: "small num" }, "It draws " + plural(c.chartStates, "state") + " for " + plural(c.modelStates, "model state") + " that the checker reached.")) : null);
+      // A partial chart's model count can be a bound, not a count (the budget plus one): D.partial says what TLC reached.
+      h("span", { class: "num" }, D.partial ? plural(c.chartStates, "chart state") + " drawn" : plural(c.modelStates, "model state") + ", drawn as " + plural(c.chartStates, "chart state"))),
+    D.partial ? h("div", { class: "card partial", role: "note" }, h("p", null, h("strong", null, "This chart shows only part of the model. "), D.partial)) : null);
 }
 function verdict() {
   const order = { broken: 0, "not checked": 1, holds: 2 };
