@@ -34,5 +34,36 @@
  [
   "screenshot",
   "SHOT-every-state.png"
+ ],
+ [
+  "click",
+  "[data-k=\"fold\"]"
+ ],
+ [
+  "wait",
+  "--fn",
+  "!!document.querySelector('.ov-svg [data-state]')"
+ ],
+ [
+  "click",
+  ".ov-svg [data-state=\"g1\"]"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const name = d.overview.nodes.g1; const want = d.states.filter((s) => s.group === name); const marked = want.filter((s) => s.marks.length).map((s) => s.id); const p = document.getElementById('panel'); const rows = [...p.querySelectorAll('[data-k^=\"pst-\"]')].map((b) => b.dataset.k.slice(4)); return location.hash === '#phase/' + encodeURIComponent(name) && p.querySelector('h2')?.textContent === name && !!p.querySelector('.p-title .sw') && p.textContent.includes(want.length + (want.length === 1 ? ' state' : ' states')) && rows.length === want.length && want.every((s) => rows.includes(s.id)) && rows.slice(0, marked.length).every((id) => marked.includes(id)); })()"
+ ],
+ [
+  "screenshot",
+  "SHOT-phase.png"
+ ],
+ [
+  "click",
+  "#panel [data-k^=\"pst-\"]"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const id = decodeURIComponent(location.hash.slice(1)); const s = d.states.find((x) => x.id === id); return !!s && document.querySelector('#panel h2')?.textContent === s.label && [...document.querySelectorAll('.map-svg [data-state].sel')].some((n) => n.dataset.state === id); })()"
  ]
 ]
