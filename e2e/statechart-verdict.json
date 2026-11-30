@@ -9,6 +9,11 @@
   "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const checked = d.rules.filter((r) => r.outcome !== 'not checked').length; const t = document.querySelector('#v-h').parentElement.querySelector('.num').textContent; return d.rules.length > checked && t.startsWith(checked + ' rule') && t.includes(' checked'); })()"
  ],
  [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const head = document.querySelector('header.phead'); const card = head.querySelector('.partial'); return d.partial !== null && card !== null && card.querySelectorAll('p').length === 1 && !head.textContent.includes('model state') && head.querySelector('.meta-line').textContent.includes(d.counts.chartStates.toLocaleString('en') + ' chart state'); })()"
+ ],
+ [
   "screenshot",
   "SHOT-verdict.png"
  ]

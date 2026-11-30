@@ -213,18 +213,24 @@ function build(s: Scenario) {
   return { result, view };
 }
 
-const VIEW_ERROR = /^The view|^The chart lost track/;
+// The one rejection that a generated view can earn: state() names one state both as a state and as a parent state.
+// Any other error (an internal one such as "The chart lost track of ...") fails the property.
+const VIEW_ERROR = /^The view's state\(\) returned .* both as a state and as a parent state/s;
 async function pageOf(s: Scenario) {
   const { result, view } = build(s);
   let compiled;
   try {
     compiled = compile(result, view);
   } catch (error) {
-    // A view that the pipeline rejects (a state that is also a parent, a hidden step on a path) is not a page case.
+    // A view that the pipeline rejects is not a page case.
     if (error instanceof Error && VIEW_ERROR.test(error.message)) return undefined;
     throw error;
   }
-  if (!compiled.page) return undefined;
+  if (!compiled.page) {
+    // No page only when TLC went over the budget and no rule broke: there is no path to draw.
+    if (s.partial && !s.lasso && result.paths!.length === 0) return undefined;
+    throw new Error("a chart inside the budget, or with a broken rule, got no page");
+  }
   const mmd = `${mermaidLines(compiled.page.chart).join("\n")}\n`;
   const built = pageData(compiled.page, { spec: "Gen.tla", config: "Gen.cfg", engine: "TLC" });
   const data = withDrawings(mmd, built, await lazyPele());
