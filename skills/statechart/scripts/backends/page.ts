@@ -76,10 +76,12 @@ export type PageParts = { result: CheckResult; chart: Chart; labels: Labels; wal
 export type Files = { spec: string; config: string; engine: string };
 /** The part of Pele that the page uses: https://pele.run/api */
 export type Pele = {
-  parse(text: string): { graph: { nodes: { id: string }[]; edges: { id: string; start: string; end: string }[] } };
+  parse(text: string, options?: { limit?: number; maxEdges?: number }): { graph: { nodes: { id: string }[]; edges: { id: string; start: string; end: string }[] } };
   render(text: string, options: object): { svg: string };
 };
 export const PELE_OPTIONS = { limit: 1_000_000, outputLimit: 8_000_000, maxEdges: 10_000 };
+/** The options of parse: the limits of PELE_OPTIONS that parse takes (references/render.md). */
+const PARSE_OPTIONS = { limit: PELE_OPTIONS.limit, maxEdges: PELE_OPTIONS.maxEdges };
 
 const fail = (what: string): never => {
   throw new Error(`The chart page cannot be built: ${what}`);
@@ -393,7 +395,7 @@ const svgIds = (svg: string) => new Set([...svg.matchAll(/data-id="([^"]*)"/g)].
 export function pageMap(text: string, built: ReturnType<typeof pageData>, pele: Pele): PageMap {
   const { data, edges } = built;
   same("the edges of chart.mmd and of the page", mmdEdges(text), edges.map((e) => [e.from, e.to]));
-  const { graph } = pele.parse(text);
+  const { graph } = pele.parse(text, PARSE_OPTIONS);
   const svg = pele.render(text, PELE_OPTIONS).svg;
   const dataIds = svgIds(svg);
   const nodeIds = new Set(graph.nodes.map((n) => n.id));
@@ -477,7 +479,7 @@ export function overviewText(data: Omit<PageData, "maps" | "overview">) {
 export function overviewMap(data: Omit<PageData, "maps" | "overview">, pele: Pele): Overview | null {
   const o = overviewText(data);
   if (!o) return null;
-  const { graph } = pele.parse(o.text);
+  const { graph } = pele.parse(o.text, PARSE_OPTIONS);
   const svg = pele.render(o.text, PELE_OPTIONS).svg;
   const dataIds = svgIds(svg);
   const nodes: { [dataId: string]: string } = {};

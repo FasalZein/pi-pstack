@@ -392,7 +392,7 @@ describe("a page that cannot be built leaves the report as it was", () => {
       for (const [name, parts] of compiled.files) writeFileSync(join(tmp, name), [...parts].join("") + "\n");
       const real = await lazyPele();
       // A drawing that lost its data-ids: the map cannot be checked against it.
-      const lost: Pele = { parse: (x) => real.parse(x), render: (x, o) => ({ svg: real.render(x, o).svg.replaceAll("data-id=", "data-x=") }) };
+      const lost: Pele = { parse: (x, o) => real.parse(x, o), render: (x, o) => ({ svg: real.render(x, o).svg.replaceAll("data-id=", "data-x=") }) };
       const said = await writePage(tmp, compiled.page!, { spec: "Gen.tla", config: "Gen.cfg" }, async () => lost);
       expect(said).toMatch(/^No chart\.html or chart\.json: The chart page cannot be built: Pele did not draw .*Show the user chart\.mmd/);
       expect(said).not.toContain("\n");
@@ -448,8 +448,8 @@ describe("a drawing whose mapping is wrong gives no page", () => {
   const built = () => pageData(compiled.page!, { spec: "Gen.tla", config: "Gen.cfg", engine: "TLC" });
   type G = { graph: { nodes: { id: string }[]; edges: { id: string; start: string; end: string }[] } };
   const withGraph = (real: Pele, change: (g: G["graph"]) => void): Pele => ({
-    parse: (x) => {
-      const g = structuredClone(real.parse(x)) as unknown as G;
+    parse: (x, o) => {
+      const g = structuredClone(real.parse(x, o)) as unknown as G;
       change(g.graph);
       return g as unknown as ReturnType<Pele["parse"]>;
     },
@@ -512,4 +512,19 @@ describe("the view's groups", () => {
     );
     expect(() => checkView({ state: () => "a", group: () => "s3x", colors: { s3x: "blue", S3: "teal" } }, inspect)).not.toThrow();
   });
+});
+
+const BASE = { n: 3, extra: [], broken: [false, true, false, false, false, false], shape: "flat", partial: false, pairs: false, names: ["a", "b", "c", "d", "e", "f"], parents: [0, 0, 0, 0, 0, 0], steps: ["go", "back"], grouped: false, lasso: false, rulesSay: false, title: undefined, ungroup: false } as Scenario;
+
+// Requirement (contract: "Follow references/render.md for the version and options"): a chart inside the budget of
+// 500 states whose Mermaid text is longer than Pele's default parse limit of 50,000 characters still gets a page.
+describe("a long chart inside the budget", () => {
+  test("more than 50,000 characters of Mermaid text under 500 states gets both maps", async () => {
+    const long = (c: string) => c.repeat(1500);
+    const page = await pageOf({ ...BASE, n: 45, names: ["a", "b", "c", "d", "e", "f"].map(long) });
+    expect(page).toBeDefined();
+    expect(page!.mmd.length).toBeGreaterThan(50_000);
+    expect(page!.data.states.length).toBeLessThan(500);
+    expect(contractErrors(page!.data)).toEqual([]);
+  }, 60_000);
 });
