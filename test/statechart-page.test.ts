@@ -30,6 +30,8 @@ export function contractErrors(d: PageData): string[] {
   const leaves = d.states.filter((s) => !s.composite);
   const regions = [...new Set(d.states.map((s) => s.region))];
   check(d.counts.chartStates === leaves.length, "chartStates counts the states that are not parents");
+  // The budget of the chart is 500 model states (SKILL.md); above it the chart is partial and says so.
+  check((d.partial === null) === (d.counts.modelStates <= 500), "partial exactly when TLC went over the budget");
   for (const s of d.states) {
     check(s.group === null || groups.has(s.group), "group resolves: " + s.group);
     for (const b of s.breaks) check(rules.has(b), "rule resolves: " + b);
@@ -124,10 +126,16 @@ const RULE: Rule = { kind: "invariant", name: "Inv" };
 const PROP: Rule = { kind: "property", name: "Live" };
 
 const scenario = fc.record({
-  n: fc.integer({ min: 2, max: 6 }),
+  // One state, a few, or more than 40 (the page opens folded).
+  n: fc.oneof({ arbitrary: fc.integer({ min: 1, max: 6 }), weight: 12 }, { arbitrary: fc.integer({ min: 41, max: 45 }), weight: 1 }),
   extra: fc.array(fc.tuple(fc.nat(5), fc.nat(5), fc.constantFrom("A", "B")), { maxLength: 6 }),
   broken: fc.array(fc.boolean(), { minLength: 6, maxLength: 6 }),
-  shape: fc.constantFrom("flat", "parents", "regions"),
+  // nested: a parent inside a parent; regions3: three regions.
+  shape: fc.constantFrom("flat", "parents", "nested", "regions", "regions3"),
+  // Partial: TLC went over the budget, so the chart holds only the paths (result.paths).
+  partial: fc.boolean(),
+  // Pairs of model states with one name: the step inside a pair is hidden (a path step with no step).
+  pairs: fc.boolean(),
   names: fc.array(hostile, { minLength: 6, maxLength: 6 }),
   parents: fc.array(fc.nat(1), { minLength: 6, maxLength: 6 }),
   steps: fc.array(hostile, { minLength: 2, maxLength: 2 }),
@@ -141,7 +149,7 @@ type Scenario = typeof scenario extends fc.Arbitrary<infer T> ? T : never;
 
 function build(s: Scenario) {
   const states = new Map<string, State>();
-  for (let i = 0; i < s.n; i++) states.set(String(i), { vars: { x: i }, start: i === 0, breaks: s.broken[i] && i ? [RULE] : [] });
+  for (let i = 0; i < s.n; i++) states.set(String(i), { vars: { x: i }, start: i === 0, breaks: s.broken[i % 6] && i ? [RULE] : [] });
   const steps: Step[] = [];
   for (let i = 1; i < s.n; i++) steps.push({ from: String(i - 1), to: String(i), action: "A" });
   steps.push({ from: String(s.n - 1), to: "0", action: "B" });
@@ -154,23 +162,39 @@ function build(s: Scenario) {
     stutters: false,
   };
   const broken = [...states.values()].some((x) => x.breaks.length);
+  const firstBroken = [...states.values()].findIndex((x) => x.breaks.length);
+  // TLC's shortest path to the first broken state, along the chain 0, 1, 2, ...
+  const paths = s.partial
+    ? firstBroken < 0
+      ? []
+      : [{ rule: RULE, start: "0", path: steps.slice(0, firstBroken).map((step) => ({ action: step.action, state: step.to, step })) }]
+    : undefined;
   const result: CheckResult = {
     spec: { module: "Gen", variables: ["x"], invariants: ["Inv"], properties: s.lasso ? ["Live"] : [], deadlock: false, written: [], folder: "/nowhere" },
     graph,
-    paths: undefined,
+    paths,
     rules: [{ rule: RULE, outcome: broken ? "broken" : "holds", messages: undefined }],
     properties: s.lasso ? [{ rule: PROP, outcome: "broken", messages: undefined, bug: lasso, initialOnly: false }] : [],
     exit: broken || s.lasso ? 1 : 0,
     stop: undefined,
     drawing: undefined,
-    states: { distinct: s.n, initial: 1, complete: true, cut: false },
+    states: { distinct: s.partial ? 501 : s.n, initial: 1, complete: true, cut: false },
     messages: [],
   };
-  const name = (x: number) => s.names[x];
+  const name = (x: number) => {
+    const k = s.pairs ? Math.floor(x / 2) : x;
+    return k < 6 ? s.names[k] : `${s.names[k % 6]} ${k}`;
+  };
+  const shapes = {
+    flat: (x: number) => name(x),
+    parents: (x: number) => (x ? [`P${s.parents[x % 6]}`, name(x)] : name(x)),
+    nested: (x: number) => (x ? ["P", `Q${s.parents[x % 6]}`, name(x)] : name(x)),
+    regions: (x: number) => ({ One: name(x), Two: `T${x % 2}` }),
+    regions3: (x: number) => ({ One: name(x), Two: `T${x % 2}`, Three: `U${x % 3}` }),
+  };
   const view = checkView(
     {
-      state: (v: { x: number }) =>
-        s.shape === "flat" ? name(v.x) : s.shape === "parents" ? (v.x ? [`P${s.parents[v.x]}`, name(v.x)] : name(v.x)) : { One: name(v.x), Two: `T${v.x % 2}` },
+      state: (v: { x: number }) => shapes[s.shape](v.x),
       step: (action: string) => (action === "A" ? s.steps[0] : s.steps[1]),
       // Groups; with ungroup, a third group for the last model state. A chart state over model states of two groups has none.
       ...(s.grouped ? { group: (v: { x: number }) => (s.ungroup && v.x === s.n - 1 ? "last" : v.x % 2 ? "odd" : "even"), colors: { odd: "teal", even: "blue", last: "pink" } } : {}),
