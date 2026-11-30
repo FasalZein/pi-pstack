@@ -94,7 +94,8 @@ export function contractErrors(d: PageData): string[] {
     const o = d.overview;
     const named = Object.values(o.nodes);
     check(JSON.stringify(named.filter((n) => groups.has(n) && !states.has(n)).sort()) === JSON.stringify([...used].sort()), "one box for each group");
-    check(JSON.stringify(o.ungrouped) === JSON.stringify(leaves.filter((s) => s.group === null).map((s) => s.id)), "ungrouped lists the states with no group");
+    // Second source: the states Pele drew under their own id in the overview, through the overview's node map.
+    check(JSON.stringify([...o.ungrouped].sort()) === JSON.stringify(named.filter((n) => states.has(n)).sort()), "ungrouped lists the states drawn as themselves");
     for (const s of leaves) check((s.group !== null && named.includes(s.group)) !== o.ungrouped.includes(s.id), s.id + " is in exactly one box or ungrouped");
     for (const dataId of Object.keys(o.nodes)) check(o.svg.includes('data-id="' + dataId + '"'), "overview node " + dataId + " is in the SVG");
     const end = (id: string) => states.get(id)!.group ?? id;
@@ -253,8 +254,21 @@ describe("chart.json obeys statechart/page@1 for generated charts", () => {
           expect((await lazyPele()).render(o.text, { limit: 1_000_000, outputLimit: 8_000_000, maxEdges: 10_000 }).svg).toBe(data.overview!.svg);
         }
         // The two drawings are chart.mmd without its legend, top to bottom and left to right.
-        expect(drawings(mmd).wide).toContain("stateDiagram-v2\n  direction LR\n");
-        expect(drawings(mmd).tall).not.toContain("direction LR\n  state");
+        // Pele's own parser is the second source: the same nodes and edges as chart.mmd, less the legend's.
+        const { tall, wide } = drawings(mmd);
+        const peleNow = await lazyPele();
+        const shape = (text: string) => {
+          const { graph } = peleNow.parse(text) as unknown as { graph: { nodes: { id: string }[]; edges: { start: string; end: string }[] } };
+          return { nodes: graph.nodes.map((n) => n.id).filter((id) => !/^(legend|lg)/.test(id)), edges: graph.edges.map((e) => [e.start, e.end]).filter(([a, b]) => !/^(legend|lg)/.test(a) && !/^(legend|lg)/.test(b)) };
+        };
+        const full = shape(mmd);
+        for (const text of [tall, wide]) {
+          expect(shape(text)).toEqual(full);
+          expect((peleNow.parse(text).graph as unknown as { nodes: { id: string }[] }).nodes.some((n) => n.id === "legend")).toBe(false);
+        }
+        // Wide is left to right (one direction line, at the top level); tall has no direction line anywhere.
+        expect(wide.split("\n").filter((l) => /^\s*direction\b/.test(l))).toEqual(["  direction LR"]);
+        expect(tall.split("\n").filter((l) => /^\s*direction\b/.test(l))).toEqual([]);
         // Each edge of chart.mmd between two drawn nodes is an edge of the map.
         const withSteps = mmdEdges(mmd).filter(([f]) => f !== null);
         expect(withSteps.every(([f, to]) => data.maps.tall.edges.some((e) => e.from === f && e.to === to))).toBe(true);
