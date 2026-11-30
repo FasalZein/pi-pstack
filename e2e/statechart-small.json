@@ -1,0 +1,39 @@
+[
+ [
+  "set",
+  "viewport",
+  "390",
+  "844"
+ ],
+ [
+  "open",
+  "PAGE_URL"
+ ],
+ [
+  "wait",
+  "--fn",
+  "!!document.querySelector('[data-k=\"unfold\"]')"
+ ],
+ [
+  "click",
+  "[data-k=\"unfold\"]"
+ ],
+ [
+  "wait",
+  "--fn",
+  "!!document.querySelector('.map-svg:not(.ov-svg) [data-state]')"
+ ],
+ [
+  "click",
+  "[data-k=\"zfit\"]"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const s = document.querySelector('.map-svg'); const f = s.parentElement; const r = s.getBoundingClientRect(), fr = f.getBoundingClientRect(); return f.scrollWidth <= f.clientWidth + 1 && r.width <= fr.width && r.left >= fr.left - 1 && r.right <= fr.right + 1; })()"
+ ],
+ [
+  "screenshot",
+  "SHOT-fit-390.png"
+ ]
+]

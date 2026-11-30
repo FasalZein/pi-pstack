@@ -355,7 +355,7 @@ function verdict() {
   const rules = [...D.rules].sort((a, b) => order[a.outcome] - order[b.outcome]);
   const nb = rules.filter((r) => r.outcome === "broken").length;
   return h("section", { "aria-labelledby": "v-h" },
-    h("div", { class: "sec-head" }, h("h2", { id: "v-h" }, nb ? plural(nb, "rule breaks", "rules break") : "Every checked rule holds"), h("span", { class: "small num" }, plural(D.rules.length, "rule") + " checked against " + plural(D.counts.modelStates, "state"))),
+    h("div", { class: "sec-head" }, h("h2", { id: "v-h" }, nb ? plural(nb, "rule breaks", "rules break") : "Every checked rule holds"), h("span", { class: "small num" }, plural(D.rules.filter((r) => r.outcome !== "not checked").length, "rule") + " checked against " + plural(D.counts.modelStates, "state"))),
     h("ul", { class: "card rules" }, rules.map((r, i) => {
       const pi = pathOf(r);
       const chip = r.outcome === "broken" ? h("span", { class: "chip red" }, icon("warning", 14), "Broken") : r.outcome === "holds" ? h("span", { class: "chip green" }, icon("check-circle", 14), "Holds") : h("span", { class: "chip" }, icon("hourglass", 14), "Not checked");
@@ -463,7 +463,8 @@ function matches() {
   return D.states.filter((s) => (!ui.phases.size || ui.phases.has(s.group)) && (!q || where(s).toLowerCase().includes(q) || s.id === q)).map((s) => s.id);
 }
 /* zoom, fit, pan and the camera */
-function fitZoom() { const cs = getComputedStyle(frameEl); const mh = parseFloat(cs.maxHeight); return Math.max(0.05, Math.min(1.5, (frameEl.clientWidth - 44) / size[0], ((isFinite(mh) ? mh : frameEl.clientHeight) - 44) / size[1])); }
+// The zoom at which the whole drawing fits its frame, however small; the manual floor of setZoom does not apply to it.
+function fitZoom() { const cs = getComputedStyle(frameEl); const mh = parseFloat(cs.maxHeight); return Math.max(0.001, Math.min(1.5, (frameEl.clientWidth - 44) / size[0], ((isFinite(mh) ? mh : frameEl.clientHeight) - 44) / size[1])); }
 function applyZoom() { svg.setAttribute("width", String(Math.round(size[0] * ui.zoom))); svg.setAttribute("height", String(Math.round(size[1] * ui.zoom))); const v = document.querySelector(".zoomval"); if (v) v.textContent = Math.round(ui.zoom * 100) + "%"; requestAnimationFrame(updateMini); }
 
 /* ---------- placement: a wide drawing in a band across the top, a tall one in a column on the left ---------- */
@@ -559,7 +560,7 @@ function openPhase(name) {
   frameEl.scrollLeft = ox + (fits ? (b[0] + b[2]) / 2 * z - frameEl.clientWidth / 2 : b[0] * z - 24); frameEl.scrollTop = oy + (fits ? (b[1] + b[3]) / 2 * z - frameEl.clientHeight / 2 : b[1] * z - 24);
   updateMini();
 }
-function setZoom(z) { ui.zoom = Math.max(0.1, Math.min(2.5, z)); applyZoom(); }
+function setZoom(z, fit) { ui.zoom = Math.min(2.5, fit ? z : Math.max(0.1, z)); applyZoom(); }
 function center(el) { if (!el) return; const r = el.getBoundingClientRect(), f = frameEl.getBoundingClientRect(); frameEl.scrollLeft += r.left + r.width / 2 - (f.left + f.width / 2); frameEl.scrollTop += r.top + r.height / 2 - (f.top + f.height / 2); }
 // A picked state or the current step is brought to a readable size (at least 85%) when the fitted map is small, then centred.
 function camera() {
@@ -750,7 +751,7 @@ function workbench() {
     h("button", { type: "button", class: "iconbtn", "data-k": "zout", "aria-label": "Zoom out", title: "Zoom out", onclick: () => setZoom(ui.zoom / 1.25) }, icon("minus")),
     h("span", { class: "small num zoomval", "aria-live": "polite" }),
     h("button", { type: "button", class: "iconbtn", "data-k": "zin", "aria-label": "Zoom in", title: "Zoom in", onclick: () => setZoom(ui.zoom * 1.25) }, icon("plus")),
-    h("button", { type: "button", class: "iconbtn", "data-k": "zfit", "aria-label": "Fit the whole map", title: "Fit the whole map", onclick: () => setZoom(fitZoom()) }, icon("bounding-box")),
+    h("button", { type: "button", class: "iconbtn", "data-k": "zfit", "aria-label": "Fit the whole map", title: "Fit the whole map", onclick: () => setZoom(fitZoom(), true) }, icon("bounding-box")),
     h("span", { class: "zsep keep", "aria-hidden": "true" }),
     h("button", { type: "button", class: "iconbtn keep fs-only", "data-k": "fs-panel", onclick: fsPanelToggle }),
     h("button", { type: "button", class: "iconbtn keep", "data-k": "fs", onclick: fsToggle }));
@@ -768,7 +769,7 @@ function fillFold() {
 }
 function fillModes() {
   modesEl.replaceChildren(...[["explore", "Explore"], D.paths.length ? ["play", "Play a path"] : null].filter(Boolean).map(([k, t]) =>
-    h("button", { type: "button", "data-k": "mode-" + k, "aria-pressed": String(ui.mode === k && !ui.folded), onclick: () => unfold() || set(k === "play" ? { mode: "play", at: ui.mode === "play" ? ui.at : 0 } : { mode: "explore", sel: ui.sel || baseFocus() || (D.states.find((s) => s.start) || D.states[0]).id, step: null }, { camera: true }) }, t)));
+    h("button", { type: "button", "data-k": "mode-" + k, "aria-pressed": String(ui.mode === k && !ui.folded), onclick: () => unfold() || set(k === "play" ? { mode: "play", at: ui.mode === "play" ? ui.at : 0 } : { mode: "explore", sel: ui.sel || baseFocus() || ((D.states.find((s) => s.start) || D.states[0] || {}).id ?? null), step: null }, { camera: true }) }, t)));
 }
 function fillPanel() {
   if (ui.folded) { panelEl.replaceChildren(fsClose,h("p", null, "The chart has " + plural(LEAVES.length, "state") + " in " + plural(D.groups.length, "phase") + ", too many to read at once. Pick a phase on the map to open it at a readable size, or play a path from the verdict."), legendNote()); return; }

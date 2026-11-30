@@ -46,6 +46,8 @@ chart "$corpus/TwoPhase/TwoPhase.tla" --view "$repo/e2e/twophase-groups.mjs" --o
 flow statechart-overview "$out/groups"
 chart "$repo/e2e/JobQueue.tla" --view "$repo/e2e/jobqueue-view.mjs" --out "$out/large"
 flow statechart-large "$out/large"
+# Fit on a phone-sized screen fits the whole drawing.
+flow statechart-small "$out/large"
 # Phases with grouped parents: the phase buttons, the phase panel and the fold count states as the overview does.
 chart "$repo/e2e/JobQueue.tla" --view "$repo/e2e/jobqueue-parents.mjs" --out "$out/parents"
 flow statechart-parents "$out/parents"
@@ -60,4 +62,10 @@ flow statechart-stutter "$out/stutter"
 # Login draws parents: a step split by a parent entry, and a parent's own arrows.
 chart "$corpus/Login/Login.tla" --view "$corpus/Login/view.mjs" --out "$out/login"
 flow statechart-login "$out/login"
+# A chart with no state: Explore does nothing harmful.
+chart "$corpus/CounterInitPastHolds/CounterInitPastHolds.tla" --out "$out/empty"
+flow statechart-empty "$out/empty"
+# Rules that were not checked are not counted as checked.
+chart "$corpus/CounterGuard/CounterGuard.tla" --out "$out/guard"
+flow statechart-verdict "$out/guard"
 echo PASS
