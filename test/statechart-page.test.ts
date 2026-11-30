@@ -360,6 +360,26 @@ describe("a page that cannot be built leaves the report as it was", () => {
   });
 });
 
+// Requirement: with no npm on PATH, the first run says that npm is missing (it once threw a TypeError).
+describe("Pele's install", () => {
+  test("no npm on PATH names the missing npm", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "statechart-nonpm-"));
+    const saved = { PATH: process.env.PATH, STATECHART_CACHE: process.env.STATECHART_CACHE };
+    try {
+      process.env.PATH = join(tmp, "empty");
+      process.env.STATECHART_CACHE = join(tmp, "cache");
+      const error = await loadPele().then(() => undefined, (e: unknown) => e);
+      expect(error).toBeInstanceOf(Error);
+      expect(error).not.toBeInstanceOf(TypeError);
+      expect((error as Error).message).toMatch(/^npm install pele@1\.9\.0 failed: npm is not on PATH/);
+    } finally {
+      for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
 // Requirement (owner, 2026-11-30): a group may not be named like one of the tool's state ids (s and digits),
 // so that an ungrouped state under its own id in the overview never collides with a group.
 describe("the view's groups", () => {
