@@ -48,9 +48,9 @@ export function contractErrors(d: PageData): string[] {
   }
   for (const t of d.steps) check(states.has(t.from) && states.has(t.to), t.id + " ends resolve");
   for (const p of d.paths) {
-    check(rules.has(p.rule), "path rule resolves: " + p.rule);
+    check(d.rules.some((r) => r.name === p.rule && r.kind === p.ruleKind && r.outcome === "broken"), "path rule resolves to a broken rule of its kind: " + p.rule);
     const first = p.steps[0];
-    check(first.step === null && first.label === null, p.rule + " begins with no step");
+    check(first.step === null && first.label === null && first.steps.length === 0, p.rule + " begins with no step");
     for (const [i, s] of p.steps.entries()) {
       check(s.states.length === regions.length, p.rule + " step " + i + " names one state for each region");
       for (const [r, id] of s.states.entries()) {
@@ -60,6 +60,11 @@ export function contractErrors(d: PageData): string[] {
       }
       if (i === 0) continue;
       const prev = p.steps[i - 1].states;
+      // Contract v4: steps holds one step for each region that changes, in the order of the regions, from the state
+      // before to the state now; step is the first of them.
+      const changed = s.states.map((id, r) => [prev[r], id]).filter(([a, b]) => a !== b);
+      check(s.step === (s.steps[0] ?? null), p.rule + " step " + i + " step is the first of steps");
+      check(s.steps.length >= changed.length && changed.every(([a, b], k) => steps.get(s.steps[k])?.from === a && steps.get(s.steps[k])?.to === b), p.rule + " step " + i + " has a step for each region that changes");
       // A walk in steps: the step leaves a state of the step before and reaches a state of this step.
       if (s.step === null) check(JSON.stringify(prev) === JSON.stringify(s.states), p.rule + " step " + i + " with no step stays");
       else {
@@ -612,5 +617,44 @@ describe("marks and breaks from the checker", () => {
     const d = dataFor([[], [A], [A, B]], (x) => (x ? (["P", "c" + x] as unknown as string) : "off"));
     const p = d.states.find((s) => s.composite)!;
     expect({ marks: p.marks, breaks: p.breaks }).toEqual({ marks: ["breaks"], breaks: ["A"] });
+  });
+});
+
+// Requirement (A-7, owner decision of 2026-11-30): a path step names every page step its move takes, one for each
+// region that changes, in the order of the regions (steps); step stays the first of them, or null. Here both regions
+// change on the move 0 -> 1, and the move 1 -> 2 stays inside both labels.
+/** The whole data with both drawings, for a result and a view. */
+async function fullData(result: CheckResult, view: ReturnType<typeof checkView>) {
+  const page = compile(result, view).page!;
+  const built = pageData(page, { spec: "Gen.tla", config: "Gen.cfg", engine: "TLC" });
+  return withDrawings(`${mermaidLines(page.chart).join("\n")}\n`, built, await lazyPele());
+}
+describe("a move that changes two regions", () => {
+  test("names the step of each region, and none for a move that stays", async () => {
+    const { result } = build({ ...BASE, broken: [false, false, true, false, false, false] });
+    const view = checkView({ state: (v: { x: number }) => ({ One: v.x ? "a1" : "a0", Two: v.x ? "b1" : "b0" }) }, inspect);
+    const d = await fullData(result, view);
+    const path = d.paths.find((p) => p.rule === "Inv")!;
+    const id = (region: string, from: string, to: string) =>
+      d.steps.find((t) => [t.from, t.to].join() === [from, to].map((l) => d.states.find((s) => s.region === region && s.label === l)!.id).join())!.id;
+    expect(path.steps.map((s) => s.steps)).toEqual([[], [id("One", "a0", "a1"), id("Two", "b0", "b1")], []]);
+    expect(path.steps.map((s) => s.step)).toEqual([null, id("One", "a0", "a1"), null]);
+    expect(contractErrors(d)).toEqual([]);
+  });
+});
+
+// Requirement (A-10, owner decision of 2026-11-30): two rules with one name (an INVARIANT and a PROPERTY) each have
+// their own path, told apart by ruleKind.
+describe("two rules with one name", () => {
+  test("each has a path with its own kind", async () => {
+    const { result } = build({ ...BASE, lasso: true });
+    result.properties = result.properties.map((p) => ({ ...p, rule: { kind: "property", name: "Inv" } }));
+    const view = checkView({ state: (v: { x: number }) => String(v.x) }, inspect);
+    const d = await fullData(result, view);
+    expect(d.paths.map((p) => [p.rule, p.ruleKind, p.kind])).toEqual([
+      ["Inv", "invariant", "to a break"],
+      ["Inv", "property", "repeats forever"],
+    ]);
+    expect(contractErrors(d)).toEqual([]);
   });
 });

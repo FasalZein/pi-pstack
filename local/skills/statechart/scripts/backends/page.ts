@@ -39,10 +39,16 @@ export type PageState = {
   example: { [variable: string]: string };
 };
 export type PageStep = { id: string; from: string; to: string; label: string; action: string };
-/** states: one id for each region, in the order of the regions (one id in a chart with no regions). */
-export type PathStep = { label: string | null; states: string[]; step: string | null };
+/**
+ * states: one id for each region, in the order of the regions (one id in a chart with no regions).
+ * steps: every page step the move takes, one for each region that changes, in the order of the regions ([] on the
+ * start and on a move that stays inside every label). step: the first of steps, or null.
+ */
+export type PathStep = { label: string | null; states: string[]; step: string | null; steps: string[] };
 export type PagePath = {
   rule: string;
+  /** The kind of the rule: two rules with one name (an invariant and a property) have two paths. */
+  ruleKind: "invariant" | "deadlock" | "property";
   kind: "to a break" | "repeats forever";
   steps: PathStep[];
   loopsTo: number | null;
@@ -309,15 +315,19 @@ export function pageData({ result, chart, labels, walked, found, view }: PagePar
   const statesOf = (i: number) => stateAt.map((at) => must(at, i));
   const paths: PagePath[] = [];
   for (const b of found) {
-    const out: PathStep[] = [{ label: null, states: statesOf(must(walked.index, b.start)), step: null }];
+    const out: PathStep[] = [{ label: null, states: statesOf(must(walked.index, b.start)), step: null, steps: [] }];
     for (const p of b.path) {
       const j = must(labels.pathStepIndex, p.step);
-      let step: string | null = null;
-      for (let r = 0; r < R && step === null; r++) step = stepOf[r].get(j) ?? null;
-      out.push({ label: labels.drawnLabels[j], states: statesOf(must(walked.index, p.state)), step });
+      const taken: string[] = [];
+      for (let r = 0; r < R; r++) {
+        const t = stepOf[r].get(j);
+        if (t !== undefined) taken.push(t);
+      }
+      out.push({ label: labels.drawnLabels[j], states: statesOf(must(walked.index, p.state)), step: taken[0] ?? null, steps: taken });
     }
     paths.push({
       rule: b.rule.name,
+      ruleKind: b.rule.kind,
       kind: b.loop === undefined ? "to a break" : "repeats forever",
       steps: out,
       loopsTo: b.loop ?? null,
