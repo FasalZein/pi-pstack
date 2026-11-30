@@ -366,10 +366,17 @@ function cleanSvg(text) {
   }
   return document.importNode(s, true);
 }
+// The page colours a drawing itself, in both themes: the colours Pele wrote into a state for the report's picture go, and a state's own box carries the class the theme paints.
+function mapSvg(text) {
+  const s = cleanSvg(text);
+  s.querySelectorAll(":is(.pele-node,.pele-cluster) [style]").forEach((e) => e.removeAttribute("style"));
+  s.querySelectorAll(":is(.pele-node,.pele-cluster)>rect").forEach((r) => r.classList.add("box"));
+  return s;
+}
 const nodeEl = (sid) => svg.querySelector('[data-id="' + CSS.escape(nodeOf.get(sid)) + '"]:is(.pele-node,.pele-cluster)');
 const edgeEls = (eid) => svg.querySelectorAll('[data-edge="' + CSS.escape(eid) + '"]');
 function buildMap() {
-  svg = cleanSvg(M.svg); svg.classList.add("map-svg"); svg.setAttribute("role", "group");
+  svg = mapSvg(M.svg); svg.classList.add("map-svg"); svg.setAttribute("role", "group");
   svg.setAttribute("aria-label", "Map: " + plural(D.states.length, "state") + ", " + plural(M.edges.length, "arrow") + ". Tab to a state or an arrow, Enter shows it.");
   for (const [nid, sid] of Object.entries(M.nodes)) {
     const g = svg.querySelector('[data-id="' + CSS.escape(nid) + '"]:is(.pele-node,.pele-cluster)'); if (!g) throw new Error("chart: no SVG node " + nid);
@@ -465,7 +472,7 @@ function choosePlace(p) { ui.place = p; applyPlace(); update({ camera: true }); 
 let miniEl = null, miniView = null, miniSize = [0, 0];
 function buildMini() {
   const k = Math.min(180 / size[0], 130 / size[1]); miniSize = [Math.round(size[0] * k), Math.round(size[1] * k)];
-  const s = cleanSvg(M.svg); s.setAttribute("width", miniSize[0]); s.setAttribute("height", miniSize[1]); s.removeAttribute("role");
+  const s = mapSvg(M.svg); s.setAttribute("width", miniSize[0]); s.setAttribute("height", miniSize[1]); s.removeAttribute("role");
   miniView = h("div", { class: "mini-view" });
   const next = h("div", { class: "mini", title: "Where you are in the whole chart. Click or drag to move." }); next.append(s, miniView); next.hidden = true;
   next.style.width = miniSize[0] + "px"; next.style.height = miniSize[1] + "px";
@@ -497,7 +504,7 @@ function updateMini() {
 /* ---------- folded: the overview by phase ---------- */
 let ovSvg = null;
 function buildOverview() {
-  const o = D.overview; const s = cleanSvg(o.svg); s.classList.add("map-svg", "ov-svg"); s.setAttribute("role", "group"); s.setAttribute("aria-label", "Overview by phase. Tab to a phase, Enter opens it.");
+  const o = D.overview; const s = mapSvg(o.svg); s.classList.add("map-svg", "ov-svg"); s.setAttribute("role", "group"); s.setAttribute("aria-label", "Overview by phase. Tab to a phase, Enter opens it.");
   for (const [nid, key] of Object.entries(o.nodes)) {
     const g = s.querySelector('.pele-node[data-id="' + CSS.escape(nid) + '"]'); if (!g) continue;
     const box = g.querySelector("rect"); if (box) box.classList.add("box");

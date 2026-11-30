@@ -65,5 +65,43 @@
   "wait",
   "--fn",
   "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const id = decodeURIComponent(location.hash.slice(1)); const s = d.states.find((x) => x.id === id); return !!s && document.querySelector('#panel h2')?.textContent === s.label && [...document.querySelectorAll('.map-svg [data-state].sel')].some((n) => n.dataset.state === id); })()"
+ ],
+ [
+  "set",
+  "media",
+  "dark"
+ ],
+ [
+  "wait",
+  "--fn",
+  "matchMedia('(prefers-color-scheme: dark)').matches"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const map = document.querySelector('.map-svg:not(.ov-svg)'), mini = document.querySelector('.mini svg'); if (!map || !mini) return false; const probe = (v) => { const p = document.createElementNS('http://www.w3.org/2000/svg', 'rect'); p.style.fill = v; map.append(p); const f = getComputedStyle(p).fill; p.remove(); return f; }; const red = probe('var(--red-bg)'), amber = probe('var(--amber-bg)'); if (document.querySelectorAll('.map-svg .pele-node [style], .mini svg .pele-node [style]').length) return false; return [...map.querySelectorAll('.pele-node[data-state]')].every((g) => { const a = g.querySelector('rect.box'), b = mini.querySelector('.pele-node[data-id=\"' + CSS.escape(g.dataset.id) + '\"] > rect'); if (!a || !b) return false; const f = getComputedStyle(a).fill; return f === getComputedStyle(b).fill && (!g.classList.contains('breaks') || f === red) && (!g.classList.contains('mayBreak') || f === amber); }); })()"
+ ],
+ [
+  "screenshot",
+  "SHOT-dark.png"
+ ],
+ [
+  "set",
+  "media",
+  "light"
+ ],
+ [
+  "wait",
+  "--fn",
+  "!matchMedia('(prefers-color-scheme: dark)').matches"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const map = document.querySelector('.map-svg:not(.ov-svg)'), mini = document.querySelector('.mini svg'); if (!map || !mini) return false; const probe = (v) => { const p = document.createElementNS('http://www.w3.org/2000/svg', 'rect'); p.style.fill = v; map.append(p); const f = getComputedStyle(p).fill; p.remove(); return f; }; const red = probe('var(--red-bg)'), amber = probe('var(--amber-bg)'); if (document.querySelectorAll('.map-svg .pele-node [style], .mini svg .pele-node [style]').length) return false; return [...map.querySelectorAll('.pele-node[data-state]')].every((g) => { const a = g.querySelector('rect.box'), b = mini.querySelector('.pele-node[data-id=\"' + CSS.escape(g.dataset.id) + '\"] > rect'); if (!a || !b) return false; const f = getComputedStyle(a).fill; return f === getComputedStyle(b).fill && (!g.classList.contains('breaks') || f === red) && (!g.classList.contains('mayBreak') || f === amber); }); })()"
+ ],
+ [
+  "screenshot",
+  "SHOT-light.png"
  ]
 ]
