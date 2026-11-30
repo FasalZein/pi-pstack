@@ -2,7 +2,7 @@
 # End to end on the designer's page (assets/chart.html), opened from disk in agent-browser with real clicks and
 # key presses: the rule's sentence, a click on a state, f and Esc for full screen with the same state selected,
 # a path played forward and back with the state of every region lit, the overview by phase, a chart of more than
-# 40 states that opens folded, phase counts on a chart with grouped parents, a hostile drawing that runs nothing and fetches nothing; no console error, no page error and no request besides the page.
+# 40 states that opens folded, phase counts on a chart with grouped parents, a malformed address that still opens the page, a hostile drawing that runs nothing and fetches nothing; no console error, no page error and no request besides the page.
 # Usage: e2e/statechart-page.sh SCREENSHOT-DIR
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -34,6 +34,8 @@ flow() { # flow NAME CHART-DIR
 }
 chart "$corpus/TwoPhase/TwoPhase.tla" --view "$repo/e2e/twophase-flat.mjs" --out "$out/flat"
 flow statechart-page "$out/flat"
+# A malformed address (a truncated or mistyped link) still opens the page.
+flow statechart-badhash "$out/flat"
 # The same page with hostile drawings: nothing in a drawing may run code or fetch.
 bun "$repo/e2e/hostile.mjs" "$out/flat/chart.html" "$out/hostile/chart.html"
 flow statechart-hostile "$out/hostile"
