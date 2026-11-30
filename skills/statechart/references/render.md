@@ -2,6 +2,8 @@
 
 Render each `.mmd` file that you show with the npm package `pele@1.9.0`, and give the user the SVG. Install Pele once, outside the repo. Write each SVG next to its `.mmd` file, with the same name. The API is at https://pele.run/api. Pass `{ limit: 1_000_000, outputLimit: 8_000_000, maxEdges: 10_000 }` as the options of `render`. Pele's defaults are smaller than a chart of 500 states can be. When Pele throws a `PeleError`, show the user the Mermaid text and the error.
 
+The command already draws `chart.mmd` with this version and these options for `chart.html`: `chart.json` holds the drawing top to bottom under `maps.tall` and left to right under `maps.wide`. Both leave out the Legend box, because the page draws its own legend with the sentences of the view's `rules`. It installs Pele into `~/.cache/statechart/pele-1.9.0` (`$XDG_CACHE_HOME`, or `$STATECHART_CACHE`, moves it) on the first run. When Pele cannot be installed or cannot draw the chart, the command writes `report.md`, `chart.mmd` and `tlc.out` without `chart.json` and `chart.html`, and prints one line with the cause. Render `chart.mmd` as above in that case.
+
 ## Colors
 
 Pele ignores Mermaid `theme` and `themeVariables`. Set its `--pele-*` CSS variables on `.pele`. https://pele.run/theming lists them. The command gives each state the color class of its group, such as `class sN teal`. It marks each bad state with `class sN breaks` or `class sN mayBreak`, each state on the shortest path to a bug with `class sN bugPath`, and each state that a PROPERTY counterexample repeats forever with `class sN repeats`. Pele puts these classes on the state's node. Color the classes with CSS.

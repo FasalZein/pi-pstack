@@ -13,7 +13,7 @@ The chart shows how a system moves between states, in the words of the person wh
 Work in a scratch folder outside the repo. Write a TLA+ spec and its config. Then run:
 
 ```sh
-<skill dir>/scripts/statechart SPEC.tla [--config FILE] [--view FILE] [--out DIR]
+<skill dir>/scripts/statechart SPEC.tla [--config FILE] [--view FILE] [--out DIR] [--open]
 ```
 
 `scripts/statechart.ts` is TypeScript, so run it with a runtime that can execute TypeScript. `scripts/statechart` is a POSIX shell script that picks one. On native Windows, run `node --disable-warning=ExperimentalWarning <skill dir>/scripts/statechart.ts` with Node 22.18 to 22.x, or Node 23.6 or later.
@@ -44,9 +44,10 @@ When a step can occur only in some conditions, end its label with the condition 
 
 The view can also export these:
 
-- `group(vars)` returns the name of a phase. Each chart state gets the color of its group. When the model states behind one chart state are in different groups, that state gets no color.
+- `group(vars)` returns the name of a phase. Do not name a phase `s` followed by digits, such as `s3`: the chart's states have those names. Each chart state gets the color of its group. When the model states behind one chart state are in different groups, that state gets no color.
 - `colors` gives each group name a color class.
 - `title` is a string that the chart shows at the top.
+- `rules` gives a rule's name one sentence in the reader's words, such as `{ NoDoubleCharge: "You never pay twice." }`. The page shows the sentence with the rule. Without one, it splits the name into words.
 
 The command calls `state()` and `group()` at most once for each model state, and `step()` at most once for each step. The chart and the report both use those answers. So make each function depend only on its arguments.
 
@@ -74,6 +75,8 @@ Aim for about 20 arrows or fewer, because a busier chart is hard to read. First 
 Show `chart.mmd` to the user as a `mermaid` code block. The chart has a budget of 500 states, counted by TLC on the config as written. Above that, the chart draws only the paths to the rules that break, and when no rule breaks, the command writes no `chart.mmd`. It still checks each rule, and the report gives the state count and each bug path. To see the whole graph, make the model smaller.
 
 Render charts with Pele. When the user asks for an image, or a chart is too large to read as text, follow `references/render.md`. Do not use a different renderer unless the user asks for it.
+
+Beside `chart.mmd`, the command writes `chart.json` and `chart.html`. `chart.json` is the chart as data (`statechart/page@1`): each state with its marks and one model state behind it, each step with its TLC action, each bug path, two drawings by Pele (tall and wide) with the map from each to the states, and, when the view gives two or more groups, an overview folded by phase. Read `chart.json` when you need a fact from the chart. Give the person `chart.html`: one page that loads nothing from the network, where they click a state to see it and step through each bug path with the arrow keys. With `--open`, the command opens it in the default browser. The first run also installs Pele and needs the network.
 
 ## Hand off
 

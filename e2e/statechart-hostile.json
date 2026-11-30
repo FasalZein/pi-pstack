@@ -1,0 +1,24 @@
+[
+ [
+  "open",
+  "PAGE_URL"
+ ],
+ [
+  "wait",
+  "--fn",
+  "document.querySelectorAll('.map-svg [data-state]').length > 0"
+ ],
+ [
+  "wait",
+  "700"
+ ],
+ [
+  "wait",
+  "--fn",
+  "window.__pwned === undefined && document.querySelectorAll('svg script, svg image, svg a, svg foreignObject, svg img').length === 0 && ![...document.querySelectorAll('svg, svg *')].some((e) => [...e.attributes].some((a) => /^on/i.test(a.name) || /url\\(\\s*[\"']?(?!#)/i.test(a.value))) && ![...document.querySelectorAll('svg style')].some((s) => /@import|url\\(/i.test(s.textContent))"
+ ],
+ [
+  "screenshot",
+  "SHOT-hostile.png"
+ ]
+]

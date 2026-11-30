@@ -1,0 +1,371 @@
+import { describe, expect, test } from "bun:test";
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { inspect } from "node:util";
+import { join, resolve } from "node:path";
+import fc from "fast-check";
+import { drawings, fillTemplate, mmdEdges, overviewText, type PageData, pageData, type Pele, withDrawings, writePage } from "../skills/statechart/scripts/backends/page.ts";
+import { mermaidLines } from "../skills/statechart/scripts/backends/mermaid.ts";
+import { checkView } from "../skills/statechart/scripts/frontends/view.ts";
+import type { CheckResult, Graph, Rule, State, Step } from "../skills/statechart/scripts/ir.ts";
+import { loadPele } from "../skills/statechart/scripts/pele.ts";
+import { compile } from "../skills/statechart/scripts/pipeline.ts";
+
+const repo = resolve(import.meta.dir, "..");
+const launcher = join(repo, "skills/statechart/scripts/statechart");
+const corpus = join(repo, "vendor/pstack/skills/statechart/scripts/test/corpus");
+const template = readFileSync(join(repo, "skills/statechart/assets/chart.html"), "utf8");
+
+/** Every rule of the contract (statechart/page@1, versions 1 to 3) that the data alone can show. Returns the broken ones. */
+export function contractErrors(d: PageData): string[] {
+  const errors: string[] = [];
+  const check = (ok: boolean, what: string) => ok || errors.push(what);
+  const ids = [...d.states.map((s) => s.id), ...d.steps.map((t) => t.id)];
+  check(new Set(ids).size === ids.length, "ids are unique");
+  const states = new Map(d.states.map((s) => [s.id, s]));
+  const steps = new Map(d.steps.map((t) => [t.id, t]));
+  const groups = new Set(d.groups.map((g) => g.name));
+  const rules = new Set(d.rules.map((r) => r.name));
+  const leaves = d.states.filter((s) => !s.composite);
+  const regions = [...new Set(d.states.map((s) => s.region))];
+  check(d.counts.chartStates === leaves.length, "chartStates counts the states that are not parents");
+  for (const s of d.states) {
+    check(s.group === null || groups.has(s.group), "group resolves: " + s.group);
+    for (const b of s.breaks) check(rules.has(b), "rule resolves: " + b);
+    check(s.modelStates >= 1 && Object.keys(s.example).length > 0, s.id + " stands for a model state and has an example");
+    check(s.parent === null || states.get(s.parent)?.composite === true, s.id + " has a parent state as its parent");
+    check(s.parent === null || states.get(s.parent)?.region === s.region, s.id + " is in the region of its parent");
+    check(!s.marks.includes("breaks") && !s.marks.includes("mayBreak") || s.breaks.length > 0, s.id + " has a mark only with a broken rule");
+  }
+  for (const s of d.states.filter((x) => x.composite)) {
+    const under = (x: (typeof d.states)[number]): number =>
+      x.composite ? d.states.filter((c) => c.parent === x.id).reduce((n, c) => n + under(c), 0) : x.modelStates;
+    check(under(s) === s.modelStates, s.id + " counts the model states of the states inside it");
+  }
+  for (const t of d.steps) check(states.has(t.from) && states.has(t.to), t.id + " ends resolve");
+  for (const p of d.paths) {
+    check(rules.has(p.rule), "path rule resolves: " + p.rule);
+    const first = p.steps[0];
+    check(first.step === null && first.label === null, p.rule + " begins with no step");
+    for (const [i, s] of p.steps.entries()) {
+      check(s.states.length === regions.length, p.rule + " step " + i + " names one state for each region");
+      for (const [r, id] of s.states.entries()) {
+        const x = states.get(id);
+        check(x !== undefined && !x.composite && x.region === regions[r], p.rule + " step " + i + " state " + id + " is a state of region " + r);
+        if (i === 0) check(x?.start === true, p.rule + " starts at a start state");
+      }
+      if (i === 0) continue;
+      const prev = p.steps[i - 1].states;
+      // A walk in steps: the step leaves a state of the step before and reaches a state of this step.
+      if (s.step === null) check(JSON.stringify(prev) === JSON.stringify(s.states), p.rule + " step " + i + " with no step stays");
+      else {
+        const t = steps.get(s.step);
+        check(t !== undefined && prev.includes(t.from) && s.states.includes(t.to), p.rule + " step " + i + " walks");
+      }
+    }
+    check(p.loopsTo === null ? p.kind === "to a break" : p.kind === "repeats forever" && p.loopsTo < p.steps.length, p.rule + " loop");
+  }
+  for (const [name, map] of Object.entries(d.maps)) {
+    check(!map.svg.includes('data-id="legend"'), name + " has no legend box");
+    for (const [dataId, s] of Object.entries(map.nodes)) {
+      check(states.has(s), name + " node " + dataId + " resolves");
+      check(map.svg.includes('data-id="' + dataId + '"'), name + " node " + dataId + " is in the SVG");
+    }
+    check(d.states.every((s) => Object.values(map.nodes).includes(s.id)), name + " draws every state, parents too");
+    const shown = new Set<string>();
+    for (const e of map.edges) {
+      check(map.svg.includes('data-id="' + e.id + '"'), name + " edge " + e.id + " is in the SVG");
+      check(states.has(e.from) && states.has(e.to), name + " edge " + e.id + " ends resolve");
+      for (const t of e.steps) {
+        check(steps.has(t), name + " edge " + e.id + " step " + t + " resolves");
+        shown.add(t);
+      }
+    }
+    check(d.steps.every((t) => shown.has(t.id)), name + ": every step is on an edge of the drawing");
+  }
+  // Overview: one box per group when there are two or more, every state in exactly one box or ungrouped,
+  // each arrow's steps exactly the steps that cross between its two ends.
+  const used = d.groups.filter((g) => leaves.some((s) => s.group === g.name)).map((g) => g.name);
+  check((d.overview === null) === used.length < 2, "an overview exactly when the chart has two groups or more");
+  if (d.overview) {
+    const o = d.overview;
+    const named = Object.values(o.nodes);
+    check(JSON.stringify(named.filter((n) => groups.has(n) && !states.has(n)).sort()) === JSON.stringify([...used].sort()), "one box for each group");
+    check(JSON.stringify(o.ungrouped) === JSON.stringify(leaves.filter((s) => s.group === null).map((s) => s.id)), "ungrouped lists the states with no group");
+    for (const s of leaves) check((s.group !== null && named.includes(s.group)) !== o.ungrouped.includes(s.id), s.id + " is in exactly one box or ungrouped");
+    for (const dataId of Object.keys(o.nodes)) check(o.svg.includes('data-id="' + dataId + '"'), "overview node " + dataId + " is in the SVG");
+    const end = (id: string) => states.get(id)!.group ?? id;
+    const want = new Map<string, string[]>();
+    for (const t of d.steps) if (end(t.from) !== end(t.to)) want.set(JSON.stringify([end(t.from), end(t.to)]), [...(want.get(JSON.stringify([end(t.from), end(t.to)])) ?? []), t.id]);
+    const got = new Map(o.edges.map((e) => [JSON.stringify([e.from, e.to]), e.steps]));
+    check(JSON.stringify([...want].sort()) === JSON.stringify([...got].sort()), "overview arrows carry exactly the crossing steps");
+    for (const e of o.edges) check(o.svg.includes('data-id="' + e.id + '"'), "overview edge " + e.id + " is in the SVG");
+  }
+  return errors;
+}
+
+/** The data the filled page carries: the text of its chart-data element, read as a browser reads it. */
+const scriptText = (html: string) => {
+  const open = '<script id="chart-data" type="application/json">';
+  const at = html.indexOf(open) + open.length;
+  return html.slice(at, html.indexOf("</script", at));
+};
+
+let pele: Pele;
+const lazyPele = async () => (pele ??= await loadPele());
+
+// Hostile text: HTML, script endings, quotes, newlines and Mermaid syntax.
+const hostile = fc
+  .array(fc.constantFrom("<", "</script>", "<!--", '"', "'", "\n", "-->", ":", ";", "#", "[*]", "{", "}", "%%", "&amp;", "a", "b", "é", " ", "state", "\\"), { minLength: 1, maxLength: 5 })
+  .map((parts) => parts.join(""));
+const RULE: Rule = { kind: "invariant", name: "Inv" };
+const PROP: Rule = { kind: "property", name: "Live" };
+
+const scenario = fc.record({
+  n: fc.integer({ min: 2, max: 6 }),
+  extra: fc.array(fc.tuple(fc.nat(5), fc.nat(5), fc.constantFrom("A", "B")), { maxLength: 6 }),
+  broken: fc.array(fc.boolean(), { minLength: 6, maxLength: 6 }),
+  shape: fc.constantFrom("flat", "parents", "regions"),
+  names: fc.array(hostile, { minLength: 6, maxLength: 6 }),
+  parents: fc.array(fc.nat(1), { minLength: 6, maxLength: 6 }),
+  steps: fc.array(hostile, { minLength: 2, maxLength: 2 }),
+  grouped: fc.boolean(),
+  lasso: fc.boolean(),
+  title: fc.option(hostile, { nil: undefined }),
+  rulesSay: fc.boolean(),
+  ungroup: fc.boolean(),
+});
+type Scenario = typeof scenario extends fc.Arbitrary<infer T> ? T : never;
+
+function build(s: Scenario) {
+  const states = new Map<string, State>();
+  for (let i = 0; i < s.n; i++) states.set(String(i), { vars: { x: i }, start: i === 0, breaks: s.broken[i] && i ? [RULE] : [] });
+  const steps: Step[] = [];
+  for (let i = 1; i < s.n; i++) steps.push({ from: String(i - 1), to: String(i), action: "A" });
+  steps.push({ from: String(s.n - 1), to: "0", action: "B" });
+  for (const [f, t, a] of s.extra) if (f < s.n && t < s.n) steps.push({ from: String(f), to: String(t), action: a });
+  const graph: Graph = { states, steps };
+  const lasso = {
+    start: "0",
+    path: steps.slice(0, s.n).map((step) => ({ action: step.action, state: step.to, step })),
+    loop: 0,
+    stutters: false,
+  };
+  const broken = [...states.values()].some((x) => x.breaks.length);
+  const result: CheckResult = {
+    spec: { module: "Gen", variables: ["x"], invariants: ["Inv"], properties: s.lasso ? ["Live"] : [], deadlock: false, written: [], folder: "/nowhere" },
+    graph,
+    paths: undefined,
+    rules: [{ rule: RULE, outcome: broken ? "broken" : "holds", messages: undefined }],
+    properties: s.lasso ? [{ rule: PROP, outcome: "broken", messages: undefined, bug: lasso, initialOnly: false }] : [],
+    exit: broken || s.lasso ? 1 : 0,
+    stop: undefined,
+    drawing: undefined,
+    states: { distinct: s.n, initial: 1, complete: true, cut: false },
+    messages: [],
+  };
+  const name = (x: number) => s.names[x];
+  const view = checkView(
+    {
+      state: (v: { x: number }) =>
+        s.shape === "flat" ? name(v.x) : s.shape === "parents" ? (v.x ? [`P${s.parents[v.x]}`, name(v.x)] : name(v.x)) : { One: name(v.x), Two: `T${v.x % 2}` },
+      step: (action: string) => (action === "A" ? s.steps[0] : s.steps[1]),
+      // Groups; with ungroup, a third group for the last model state. A chart state over model states of two groups has none.
+      ...(s.grouped ? { group: (v: { x: number }) => (s.ungroup && v.x === s.n - 1 ? "last" : v.x % 2 ? "odd" : "even"), colors: { odd: "teal", even: "blue", last: "pink" } } : {}),
+      ...(s.rulesSay ? { rules: { Inv: `It holds: ${s.names[5]}`, Live: "It goes on." } } : {}),
+      ...(s.title === undefined ? {} : { title: s.title }),
+    },
+    inspect,
+  );
+  return { result, view };
+}
+
+const VIEW_ERROR = /^The view|^The chart lost track/;
+async function pageOf(s: Scenario) {
+  const { result, view } = build(s);
+  let compiled;
+  try {
+    compiled = compile(result, view);
+  } catch (error) {
+    // A view that the pipeline rejects (a state that is also a parent, a hidden step on a path) is not a page case.
+    if (error instanceof Error && VIEW_ERROR.test(error.message)) return undefined;
+    throw error;
+  }
+  if (!compiled.page) return undefined;
+  const mmd = `${mermaidLines(compiled.page.chart).join("\n")}\n`;
+  const built = pageData(compiled.page, { spec: "Gen.tla", config: "Gen.cfg", engine: "TLC" });
+  const data = withDrawings(mmd, built, await lazyPele());
+  return { data, mmd, html: fillTemplate(template, data) };
+}
+
+describe("chart.json obeys statechart/page@1 for generated charts", () => {
+  test("rules, chart.mmd agreement, same bytes for the same input, and hostile text stays in its element", async () => {
+    await fc.assert(
+      fc.asyncProperty(scenario, async (s) => {
+        const page = await pageOf(s);
+        fc.pre(page !== undefined);
+        const { data, mmd, html } = page!;
+        expect(contractErrors(data)).toEqual([]);
+        // chart.mmd and the data hold the same states and the same drawn steps.
+        const leaves = [...mmd.matchAll(/^\s*(s\d+): /gm)].map((m) => m[1]).sort();
+        expect(data.states.filter((x) => !x.composite).map((x) => x.id).sort()).toEqual(leaves);
+        const parents = [...mmd.matchAll(/^\s*state ".*" as (s\d+) \{$/gm)].map((m) => m[1]).sort();
+        expect(data.states.filter((x) => x.composite).map((x) => x.id).sort()).toEqual(parents);
+        // The view's rules export reaches rules[].says.
+        expect(data.rules.find((r) => r.name === "Inv")?.says).toBe(s.rulesSay ? `It holds: ${s.names[5]}` : null);
+        // The overview's labels count the chart states of each group and the steps of each arrow.
+        const o = overviewText(data);
+        if (o) {
+          const { graph } = (await lazyPele()).parse(o.text) as unknown as { graph: { nodes: { id: string; label: string }[]; edges: { label: string }[] } };
+          for (const g of data.groups) {
+            const node = graph.nodes.find((n) => data.overview!.nodes[n.id] === g.name);
+            const n = data.states.filter((x) => !x.composite && x.group === g.name).length;
+            if (n) expect(node?.label).toBe(g.name + " (" + n + (n === 1 ? " state)" : " states)"));
+          }
+          for (const [i, e] of data.overview!.edges.entries())
+            expect(graph.edges[i].label).toBe(e.steps.length + (e.steps.length === 1 ? " step" : " steps"));
+          expect((await lazyPele()).render(o.text, { limit: 1_000_000, outputLimit: 8_000_000, maxEdges: 10_000 }).svg).toBe(data.overview!.svg);
+        }
+        // The two drawings are chart.mmd without its legend, top to bottom and left to right.
+        expect(drawings(mmd).wide).toContain("stateDiagram-v2\n  direction LR\n");
+        expect(drawings(mmd).tall).not.toContain("direction LR\n  state");
+        // Each edge of chart.mmd between two drawn nodes is an edge of the map.
+        const withSteps = mmdEdges(mmd).filter(([f]) => f !== null);
+        expect(withSteps.every(([f, to]) => data.maps.tall.edges.some((e) => e.from === f && e.to === to))).toBe(true);
+        // Same input, same bytes.
+        const again = await pageOf(s);
+        expect(JSON.stringify(again!.data)).toBe(JSON.stringify(data));
+        expect(again!.html).toBe(html);
+        // The page's chart-data element holds exactly the data: hostile labels cannot end it early.
+        expect(JSON.parse(scriptText(html))).toEqual(JSON.parse(JSON.stringify(data)));
+        expect(scriptText(html)).not.toContain("<");
+      }),
+      { numRuns: 200 },
+    );
+  }, 120_000);
+});
+
+const run = (args: string[], env: NodeJS.ProcessEnv) =>
+  new Promise<number | null>((done, fail) => {
+    const child = spawn(launcher, args, { env, stdio: "ignore" });
+    child.on("error", fail);
+    child.on("close", done);
+  });
+
+// Differential: the real checker on small specs; chart.json against report.md and chart.mmd.
+describe("chart.json agrees with report.md and chart.mmd from the real checker", () => {
+  const { TLA2TOOLS: _jar, JAVA: _java, EVERYSTATE_BINARY: _binary, ...env } = process.env;
+  for (const name of ["Login", "LoginParallel", "MediaPlayerProps"])
+    test(name, async () => {
+      const tmp = mkdtempSync(join(tmpdir(), "statechart-page-"));
+      try {
+        const dir = join(corpus, name);
+        const args = (out: string) => [join(dir, `${name}.tla`), "--view", join(dir, "view.mjs"), "--out", out];
+        await run(args(join(tmp, "a")), env);
+        // Another folder, time zone and locale give the same bytes.
+        await run(args(join(tmp, "elsewhere", "b")), { ...env, TZ: "Pacific/Chatham", LANG: "de_DE.UTF-8", LC_ALL: "de_DE.UTF-8" });
+        const read = (d: string, f: string) => readFileSync(join(tmp, d, f), "utf8");
+        expect(read("elsewhere/b", "chart.json")).toBe(read("a", "chart.json"));
+        expect(read("elsewhere/b", "chart.html")).toBe(read("a", "chart.html"));
+        const data: PageData = JSON.parse(read("a", "chart.json"));
+        const mmd = read("a", "chart.mmd");
+        const report = read("a", "report.md");
+        expect(contractErrors(data)).toEqual([]);
+        expect(data.engine).toBe(read("a", "tlc.out").split("\n")[0]);
+        const leaves = [...mmd.matchAll(/^\s*(s\d+): (.*)$/gm)].map((m) => [m[1], m[2]]);
+        expect(data.states.filter((s) => !s.composite).map((s) => [s.id, s.label])).toEqual(leaves);
+        // Each path step's states, in the reader's words, are the states the report gives for that step.
+        const words = (ids: string[]) =>
+          ids.map((id) => data.states.find((s) => s.id === id)!).map((s) => (s.region ? s.region + " " + s.label : s.label)).join(", ");
+        // Each broken rule's shortest path in report.md is the path in chart.json, step label by step label.
+        const sections = [...report.matchAll(/^## (\S+) breaks\n(?:.*\n)*?(?:The shortest path has|TLC's counterexample is in \S+\. It has) (\d+) steps?[^\n]*\n((?:\d+\. .*\n)+)/gm)];
+        expect(sections.length).toBe(data.paths.length);
+        for (const [, rule, count, lines] of sections) {
+          const path = data.paths.find((p) => p.rule === rule)!;
+          expect(path.steps.length).toBe(Number(count) + 1);
+          const labels = lines.trim().split("\n").map((l) => l.replace(/^\d+\. /, "")).slice(1).map((l) => l.slice(0, l.lastIndexOf(": ")));
+          expect(path.steps.slice(1).map((s) => s.label)).toEqual(labels);
+          const reached = lines.trim().split("\n").map((l) => l.replace(/^\d+\. /, "")).map((l, i) => (i ? l.slice(l.lastIndexOf(": ") + 2) : l));
+          expect(path.steps.map((s) => words(s.states))).toEqual(reached);
+        }
+        expect(data.rules.map((r) => r.name).sort()).toEqual(
+          [...report.matchAll(/^## (\S+) breaks$/gm)].map((m) => m[1]).concat(report.match(/^## Rules that hold\n(.*)$/m)?.[1].split(", ") ?? []).sort(),
+        );
+      } finally {
+        rmSync(tmp, { recursive: true, force: true });
+      }
+    }, 60_000);
+});
+
+const runCaught = (args: string[], env: NodeJS.ProcessEnv) =>
+  new Promise<{ status: number | null; stderr: string }>((done, fail) => {
+    const child = spawn(launcher, args, { env, stdio: ["ignore", "ignore", "pipe"] });
+    let stderr = "";
+    child.stderr.setEncoding("utf8").on("data", (d) => (stderr += d));
+    child.on("error", fail);
+    child.on("close", (status) => done({ status, stderr }));
+  });
+
+const offline = (tmp: string) => {
+  const bin = join(tmp, "bin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "npm"), "#!/bin/sh\necho 'npm error code ENOTFOUND' >&2\nexit 1\n", { mode: 0o755 });
+  return bin;
+};
+
+// Requirement: the page never costs the report. Without Pele, or with a mapping that fails, the command
+// writes report.md, chart.mmd and tlc.out as before, neither page file, one line on stderr, and its usual exit.
+describe("a page that cannot be built leaves the report as it was", () => {
+  test("Pele's first install has no network", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "statechart-nopele-"));
+    try {
+      const dir = join(corpus, "Login");
+      const { TLA2TOOLS: _jar, JAVA: _java, EVERYSTATE_BINARY: _binary, ...env } = process.env;
+      const r = await runCaught([join(dir, "Login.tla"), "--view", join(dir, "view.mjs"), "--out", join(tmp, "out")], {
+        ...env,
+        STATECHART_CACHE: join(tmp, "cache"),
+        // An npm with no network, ahead of the real one on PATH; npx (everystate) does not run npm.
+        PATH: `${offline(tmp)}:${env.PATH}`,
+      });
+      expect({ status: r.status, stderr: r.stderr }).toMatchObject({ status: 0 });
+      expect(r.stderr.trim().split("\n")).toHaveLength(1);
+      expect(r.stderr).toMatch(/^No chart\.html or chart\.json: npm install pele@1\.9\.0 failed.*Connect to the network/);
+      expect(readdirSync(join(tmp, "out")).sort()).toEqual(["chart.mmd", "report.md", "tlc.out"]);
+      expect(readFileSync(join(tmp, "out", "report.md"), "utf8")).toBe(readFileSync(join(dir, "report.md"), "utf8"));
+      expect(readFileSync(join(tmp, "out", "chart.mmd"), "utf8")).toBe(readFileSync(join(dir, "chart.mmd"), "utf8"));
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  test("Pele's drawing does not map onto the chart", async () => {
+    const s = { n: 3, extra: [], broken: [false, true, false, false, false, false], shape: "flat", names: ["a", "b", "c", "d", "e", "f"], parents: [0, 0, 0, 0, 0, 0], steps: ["go", "back"], grouped: false, lasso: false, rulesSay: false, title: undefined } as Scenario;
+    const { result, view } = build(s);
+    const compiled = compile(result, view);
+    const tmp = mkdtempSync(join(tmpdir(), "statechart-badmap-"));
+    try {
+      for (const [name, parts] of compiled.files) writeFileSync(join(tmp, name), [...parts].join("") + "\n");
+      const real = await lazyPele();
+      // A drawing that lost its data-ids: the map cannot be checked against it.
+      const lost: Pele = { parse: (x) => real.parse(x), render: (x, o) => ({ svg: real.render(x, o).svg.replaceAll("data-id=", "data-x=") }) };
+      const said = await writePage(tmp, compiled.page!, { spec: "Gen.tla", config: "Gen.cfg" }, async () => lost);
+      expect(said).toMatch(/^No chart\.html or chart\.json: The chart page cannot be built: Pele did not draw .*Show the user chart\.mmd/);
+      expect(said).not.toContain("\n");
+      expect(existsSync(join(tmp, "chart.json")) || existsSync(join(tmp, "chart.html"))).toBe(false);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+// Requirement (owner, 2026-11-30): a group may not be named like one of the tool's state ids (s and digits),
+// so that an ungrouped state under its own id in the overview never collides with a group.
+describe("the view's groups", () => {
+  test("a group named like a state id is a view error that names the group", () => {
+    expect(() => checkView({ state: () => "a", group: () => "s3", colors: { s3: "blue", Open: "teal" } }, inspect)).toThrow(
+      /The view's colors name the group "s3"/,
+    );
+    expect(() => checkView({ state: () => "a", group: () => "s3x", colors: { s3x: "blue", S3: "teal" } }, inspect)).not.toThrow();
+  });
+});

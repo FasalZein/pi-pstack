@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { type ChildProcess, spawn } from "node:child_process";
+import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -7,18 +7,20 @@ import { parseArgs } from "node:util";
 import { killGroup } from "./kill.ts";
 import { messageOf } from "./run.ts";
 
-const USAGE = `Usage: statechart SPEC.tla [--config FILE] [--view FILE] [--out DIR]
+const USAGE = `Usage: statechart SPEC.tla [--config FILE] [--view FILE] [--out DIR] [--open]
 
 Checks SPEC.tla with TLC and draws its state graph as Mermaid. Above 500 states, the chart
 draws only the paths to the rules that break, and with no rule broken there is no chart.mmd.
   --config FILE  TLC config. Default: SPEC.cfg beside the spec.
   --view FILE    A module that exports state(vars) and, if you want, step(action, from, to),
-                 group(vars), colors, and title. state() returns a string for a flat chart, an
+                 group(vars), colors, title, and rules. state() returns a string for a flat chart, an
                  array for parent states, or an object for regions. Default: each state's values.
                  colors gives each group blue, orange, purple, yellow, teal, tan, or pink.
-  --out DIR      Where to write report.md, chart.mmd, tlc.out, and tlc-RULE.out for each
+  --out DIR      Where to write report.md, chart.mmd with chart.json and chart.html, tlc.out,
+                 and tlc-RULE.out for each
                  property that breaks and each rule that breaks off the chart. The folder must
                  be new or empty. Default: SPEC-chart.
+  --open         Open chart.html in the default browser after the command writes it.
 Exit code: TLC's own on the config as written: 0 when every rule holds, 1 when a rule breaks,
 and 2 when TLC stops with an error, a signal kills the check, or the command cannot run. 130 or
 143 when SIGINT or SIGTERM stops the check. Only exits 0 and 1 write output.`;
@@ -37,7 +39,7 @@ let specFile;
 try {
   const args = parseArgs({
     allowPositionals: true,
-    options: { config: { type: "string" }, view: { type: "string" }, out: { type: "string" } },
+    options: { config: { type: "string" }, view: { type: "string" }, out: { type: "string" }, open: { type: "boolean" } },
   });
   flags = args.values;
   [specFile] = args.positionals;
@@ -45,6 +47,19 @@ try {
 } catch (error) {
   console.error(`${messageOf(error)}\n\n${USAGE}`);
   process.exit(2);
+}
+
+// --open is the only thing that starts a program other than the checker.
+function openPage(file: string) {
+  const [command, args] =
+    process.platform === "darwin"
+      ? ["open", [file]]
+      : process.platform === "win32"
+        ? ["cmd", ["/c", "start", '""', file]]
+        : ["xdg-open", [file]];
+  const r = spawnSync(command, args, { stdio: "ignore", timeout: 10_000 });
+  if (r.error || r.status !== 0)
+    console.error(`Cannot open ${file} with ${command}: ${r.error ? messageOf(r.error) : `exit ${r.status}`}.`);
 }
 
 const codeOf = (error: unknown) =>
@@ -151,6 +166,11 @@ try {
       }
       process.stdout.write(fs.readFileSync(path.join(dest, "report.md")));
       console.log(`\nWrote ${out}`);
+      if (flags.open) {
+        const page = path.join(dest, "chart.html");
+        if (fs.existsSync(page)) openPage(page);
+        else console.error("There is no chart.html to open, because there is no chart.");
+      }
       exitCode = verdict;
     } else exitCode = 2;
   } finally {

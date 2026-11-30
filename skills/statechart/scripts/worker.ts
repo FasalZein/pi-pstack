@@ -4,6 +4,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { inspect } from "node:util";
 import { checkView } from "./frontends/view.ts";
+import { writePage } from "./backends/page.ts";
+import { loadPele } from "./pele.ts";
 import { compile } from "./pipeline.ts";
 import { check, messageOf } from "./run.ts";
 
@@ -14,7 +16,7 @@ try {
     viewFile ? await import(pathToFileURL(path.resolve(viewFile)).href) : {},
     inspect,
   );
-  const { files, exit } = compile(await check(specFile, configFile), view);
+  const { files, exit, page } = compile(await check(specFile, configFile), view);
   const draft = path.join(stage, "draft");
   fs.mkdirSync(draft);
   for (const [name, parts] of files) {
@@ -27,6 +29,8 @@ try {
       fs.closeSync(fd);
     }
   }
+  if (page)
+    await writePage(draft, page, { spec: path.basename(specFile), config: path.basename(configFile) }, loadPele);
   fs.renameSync(draft, path.join(stage, "done"));
   process.exit(exit);
 } catch (error) {

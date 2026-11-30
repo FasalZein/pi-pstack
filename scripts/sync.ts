@@ -21,6 +21,8 @@ export type Manifest = {
 
 export type SyncOptions = {
   vendorDir: string;
+  /** Repository-owned files with the vendor layout (`skills/<name>/...`), shipped unchanged next to the upstream files. */
+  localDir?: string;
   outDir: string;
   manifest: Manifest;
   mode: "write" | "check";
@@ -119,7 +121,7 @@ function checkedInventory(vendorDir: string, manifest: Manifest): string[] {
 }
 
 /** Builds the shipped tree in memory: relative output path -> bytes. Throws on any mismatch. */
-export function buildOutput(vendorDir: string, manifest: Manifest): Map<string, OutputFile> {
+export function buildOutput(vendorDir: string, manifest: Manifest, localDir?: string): Map<string, OutputFile> {
   const listed = checkedInventory(vendorDir, manifest);
   const out = new Map<string, OutputFile>();
   const targets: [string, string][] = [];
@@ -137,6 +139,13 @@ export function buildOutput(vendorDir: string, manifest: Manifest): Map<string, 
       bytes: entry.action === "copy" ? bytes : Buffer.from(applyEdits(path, bytes.toString("utf8"), entry.edits)),
       executable: isExecutable(join(vendorDir, path)),
     });
+  }
+  // A local file adds to the upstream tree; it never replaces an upstream file (requireDistinctTargets).
+  for (const path of localDir === undefined ? [] : listFiles(localDir)) {
+    if (!path.startsWith(SHIPPED_PREFIX)) throw new Error(`local/${path}: only files under ${SHIPPED_PREFIX} can ship`);
+    const target = path.slice(SHIPPED_PREFIX.length);
+    targets.push([target, `local/${path}`]);
+    out.set(target, { bytes: readFileSync(join(localDir!, path)), executable: isExecutable(join(localDir!, path)) });
   }
   requireDistinctTargets(targets);
   return out;
@@ -161,8 +170,8 @@ function checkOutput(outDir: string, out: Map<string, OutputFile>): void {
   }
 }
 
-export function runSync({ vendorDir, outDir, manifest, mode }: SyncOptions): void {
-  const out = buildOutput(vendorDir, manifest);
+export function runSync({ vendorDir, localDir, outDir, manifest, mode }: SyncOptions): void {
+  const out = buildOutput(vendorDir, manifest, localDir);
   if (mode === "check") return checkOutput(outDir, out);
 
   // Validation runs in buildOutput, so an import error leaves outDir untouched.
@@ -184,6 +193,6 @@ if (import.meta.main) {
   const root = resolve(import.meta.dir, "..");
   const manifest: Manifest = JSON.parse(readFileSync(join(root, "sync/manifest.json"), "utf8"));
   const mode = process.argv.includes("--check") ? "check" : "write";
-  runSync({ vendorDir: join(root, "vendor", manifest.upstream.path), outDir: join(root, "skills"), manifest, mode });
+  runSync({ vendorDir: join(root, "vendor", manifest.upstream.path), localDir: join(root, "local"), outDir: join(root, "skills"), manifest, mode });
   console.log(`${mode === "check" ? "checked" : "wrote"} skills/ from ${manifest.upstream.repo}@${manifest.upstream.commit}`);
 }

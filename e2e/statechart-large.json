@@ -1,0 +1,38 @@
+[
+ [
+  "open",
+  "PAGE_URL"
+ ],
+ [
+  "wait",
+  "--text",
+  "The queue finishes fewer than fifteen jobs."
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); return document.querySelectorAll('.ov-svg [data-state]').length === Object.keys(d.overview.nodes).length && !document.querySelector('.map-svg:not(.ov-svg)'); })()"
+ ],
+ [
+  "wait",
+  "--text",
+  "Show every state"
+ ],
+ [
+  "screenshot",
+  "SHOT-folded.png"
+ ],
+ [
+  "click",
+  "[data-k=\"unfold\"]"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); return !document.querySelector('.ov-svg') && document.querySelectorAll('.map-svg [data-state]').length === d.states.length; })()"
+ ],
+ [
+  "screenshot",
+  "SHOT-every-state.png"
+ ]
+]

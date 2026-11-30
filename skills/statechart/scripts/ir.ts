@@ -144,6 +144,7 @@ export type View = {
   group?: (vars: Vars) => unknown;
   colors?: { [group: string]: string };
   title?: string;
+  rules?: { [rule: string]: string };
 };
 
 export const checked = Symbol("checked");

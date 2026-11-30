@@ -352,6 +352,50 @@ test("sync CLI writes a pinned fixture and check mode detects drift without over
   expect(readFileSync(output, "utf8")).toBe("local edit\n");
 });
 
+// Requirement: repository-owned files under local/ ship next to upstream files and can never replace one.
+describe("runSync local files", () => {
+  const localFixture = (fx: Fixture, files: Record<string, string>) => {
+    const localDir = join(fx.root, "local");
+    for (const [path, body] of Object.entries(files)) {
+      mkdirSync(dirname(join(localDir, path)), { recursive: true });
+      writeFileSync(join(localDir, path), body);
+    }
+    return localDir;
+  };
+
+  test("ships a local file unchanged beside the upstream files and checks it for drift", () => {
+    const a = "a\n";
+    const fx = fixture({ "skills/a/SKILL.md": a });
+    const localDir = localFixture(fx, { "skills/a/assets/page.html": "<p>local</p>\n" });
+    const m = manifest({ "skills/a/SKILL.md": { action: "copy", blob: blob(a) } });
+    runSync({ vendorDir: fx.vendorDir, localDir, outDir: fx.outDir, mode: "write", manifest: m });
+    expect(readFileSync(join(fx.outDir, "a/assets/page.html"), "utf8")).toBe("<p>local</p>\n");
+    expect(() => runSync({ vendorDir: fx.vendorDir, localDir, outDir: fx.outDir, mode: "check", manifest: m })).not.toThrow();
+    writeFileSync(join(fx.outDir, "a/assets/page.html"), "hand edit\n");
+    expect(() => runSync({ vendorDir: fx.vendorDir, localDir, outDir: fx.outDir, mode: "check", manifest: m })).toThrow(
+      /changed: a\/assets\/page\.html/,
+    );
+  });
+
+  test("refuses a local file that would replace an upstream file", () => {
+    const a = "a\n";
+    const fx = fixture({ "skills/a/SKILL.md": a });
+    const localDir = localFixture(fx, { "skills/a/SKILL.md": "mine\n" });
+    const m = manifest({ "skills/a/SKILL.md": { action: "copy", blob: blob(a) } });
+    expect(() => runSync({ vendorDir: fx.vendorDir, localDir, outDir: fx.outDir, mode: "write", manifest: m })).toThrow(
+      /local\/skills\/a\/SKILL\.md: skills\/a\/SKILL\.md already ships from skills\/a\/SKILL\.md/,
+    );
+  });
+
+  test("refuses a local file outside skills/", () => {
+    const fx = fixture({});
+    const localDir = localFixture(fx, { "README.md": "x\n" });
+    expect(() => runSync({ vendorDir: fx.vendorDir, localDir, outDir: fx.outDir, mode: "write", manifest: manifest({}) })).toThrow(
+      /local\/README\.md: only files under skills\/ can ship/,
+    );
+  });
+});
+
 describe("runSync check", () => {
   test("reports drift between committed output and a fresh import", () => {
     const a = "a\n";

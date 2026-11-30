@@ -842,20 +842,54 @@
           "find": "That happens only when Java runs with `-XX:+UseParallelGC`",
           "replace": "That happens only with Java TLC, when Java runs with `-XX:+UseParallelGC`",
           "count": 1
+        },
+        {
+          "find": "scripts/statechart SPEC.tla [--config FILE] [--view FILE] [--out DIR]\n",
+          "replace": "scripts/statechart SPEC.tla [--config FILE] [--view FILE] [--out DIR] [--open]\n",
+          "count": 1
+        },
+        {
+          "find": "Do not use a different renderer unless the user asks for it.\n",
+          "replace": "Do not use a different renderer unless the user asks for it.\n\nBeside `chart.mmd`, the command writes `chart.json` and `chart.html`. `chart.json` is the chart as data (`statechart/page@1`): each state with its marks and one model state behind it, each step with its TLC action, each bug path, two drawings by Pele (tall and wide) with the map from each to the states, and, when the view gives two or more groups, an overview folded by phase. Read `chart.json` when you need a fact from the chart. Give the person `chart.html`: one page that loads nothing from the network, where they click a state to see it and step through each bug path with the arrow keys. With `--open`, the command opens it in the default browser. The first run also installs Pele and needs the network.\n",
+          "count": 1
+        },
+        {
+          "find": "- `title` is a string that the chart shows at the top.\n",
+          "replace": "- `title` is a string that the chart shows at the top.\n- `rules` gives a rule's name one sentence in the reader's words, such as `{ NoDoubleCharge: \"You never pay twice.\" }`. The page shows the sentence with the rule. Without one, it splits the name into words.\n",
+          "count": 1
+        },
+        {
+          "find": "- `group(vars)` returns the name of a phase.",
+          "replace": "- `group(vars)` returns the name of a phase. Do not name a phase `s` followed by digits, such as `s3`: the chart's states have those names.",
+          "count": 1
         }
       ]
     },
     "skills/statechart/references/render.md": {
-      "action": "copy",
-      "blob": "5ef0519d6f7ae97ef7befceaf174f94f52dd42f5"
+      "action": "transform",
+      "blob": "5ef0519d6f7ae97ef7befceaf174f94f52dd42f5",
+      "edits": [
+        {
+          "find": "When Pele throws a `PeleError`, show the user the Mermaid text and the error.",
+          "replace": "When Pele throws a `PeleError`, show the user the Mermaid text and the error.\n\nThe command already draws `chart.mmd` with this version and these options for `chart.html`: `chart.json` holds the drawing top to bottom under `maps.tall` and left to right under `maps.wide`. Both leave out the Legend box, because the page draws its own legend with the sentences of the view's `rules`. It installs Pele into `~/.cache/statechart/pele-1.9.0` (`$XDG_CACHE_HOME`, or `$STATECHART_CACHE`, moves it) on the first run. When Pele cannot be installed or cannot draw the chart, the command writes `report.md`, `chart.mmd` and `tlc.out` without `chart.json` and `chart.html`, and prints one line with the cause. Render `chart.mmd` as above in that case.",
+          "count": 1
+        }
+      ]
     },
     "skills/statechart/scripts/backends/cfg.ts": {
       "action": "copy",
       "blob": "dec8b2f6671f2d110cd880f7af8d2c714cdf23a3"
     },
     "skills/statechart/scripts/backends/mermaid.ts": {
-      "action": "copy",
-      "blob": "21ad39cb1efe72e4507df5c7599f32596612545f"
+      "action": "transform",
+      "blob": "21ad39cb1efe72e4507df5c7599f32596612545f",
+      "edits": [
+        {
+          "find": "const esc = (s: string, quoted = false) => {",
+          "replace": "export const esc = (s: string, quoted = false) => {",
+          "count": 1
+        }
+      ]
     },
     "skills/statechart/scripts/backends/plain-text.ts": {
       "action": "copy",
@@ -898,12 +932,46 @@
       "blob": "4f2ddd925332773b68918c40e62fc79a3a32571b"
     },
     "skills/statechart/scripts/frontends/view.ts": {
-      "action": "copy",
-      "blob": "ed8a1b5f9f0b4104a901a966bdfd66f13102d5ce"
+      "action": "transform",
+      "blob": "ed8a1b5f9f0b4104a901a966bdfd66f13102d5ce",
+      "edits": [
+        {
+          "find": "const VIEW_EXPORTS = [\"state\", \"step\", \"group\", \"colors\", \"title\"];",
+          "replace": "const VIEW_EXPORTS = [\"state\", \"step\", \"group\", \"colors\", \"title\", \"rules\"];",
+          "count": 1
+        },
+        {
+          "find": "  const title = pick(\"title\", \"a string\", isString);\n",
+          "replace": "  const title = pick(\"title\", \"a string\", isString);\n  const says = pick(\"rules\", \"a plain object\", isPlainObject);\n",
+          "count": 1
+        },
+        {
+          "find": "  return {\n    state: state &&",
+          "replace": "  const rules: { [rule: string]: string } = Object.create(null);\n  for (const [name, sentence] of Object.entries(says ?? {})) {\n    if (typeof sentence !== \"string\" || !sentence.trim())\n      throw new Error(`The view's rules give ${JSON.stringify(name)} ${literal(sentence)}. Give each rule one sentence.`);\n    rules[name] = sentence;\n  }\n  return {\n    state: state &&",
+          "count": 1
+        },
+        {
+          "find": "    title,\n    [checked]: true,",
+          "replace": "    title,\n    rules,\n    [checked]: true,",
+          "count": 1
+        },
+        {
+          "find": "  for (const [name, color] of Object.entries(exported ?? {})) {\n",
+          "replace": "  for (const [name, color] of Object.entries(exported ?? {})) {\n    // The page's overview draws a state with no group under its own id (s and digits); a group cannot take one.\n    if (/^s\\d+$/.test(name))\n      throw new Error(`The view's colors name the group ${JSON.stringify(name)}, which looks like a state id of the chart. Give the group another name.`);\n",
+          "count": 1
+        }
+      ]
     },
     "skills/statechart/scripts/ir.ts": {
-      "action": "copy",
-      "blob": "80fd403fe3c231b0986f239ba8c74a60b52c05f7"
+      "action": "transform",
+      "blob": "80fd403fe3c231b0986f239ba8c74a60b52c05f7",
+      "edits": [
+        {
+          "find": "  colors?: { [group: string]: string };\n  title?: string;\n};",
+          "replace": "  colors?: { [group: string]: string };\n  title?: string;\n  rules?: { [rule: string]: string };\n};",
+          "count": 1
+        }
+      ]
     },
     "skills/statechart/scripts/janitor.ts": {
       "action": "copy",
@@ -950,8 +1018,30 @@
       "blob": "bb7aea062410be42c25c779ca748c2b52c3e5a82"
     },
     "skills/statechart/scripts/pipeline.ts": {
-      "action": "copy",
-      "blob": "f12a2e07f6e4fe283cfd1b2fc0d3f83dd3d75758"
+      "action": "transform",
+      "blob": "f12a2e07f6e4fe283cfd1b2fc0d3f83dd3d75758",
+      "edits": [
+        {
+          "find": "  return {\n    chart: lift(",
+          "replace": "  return {\n    labels,\n    chart: lift(",
+          "count": 1
+        },
+        {
+          "find": "  const { chart, stories } =",
+          "replace": "  const { chart, stories, labels } =",
+          "count": 1
+        },
+        {
+          "find": ": { chart: undefined, stories: new Map<Bug, Story>() };",
+          "replace": ": { chart: undefined, stories: new Map<Bug, Story>(), labels: undefined };",
+          "count": 1
+        },
+        {
+          "find": "  return { report: text, files, exit: result.exit };",
+          "replace": "  const page = chart && labels ? { result, chart, labels, walked, found, view } : undefined;\n  return { report: text, files, exit: result.exit, page };",
+          "count": 1
+        }
+      ]
     },
     "skills/statechart/scripts/run.ts": {
       "action": "transform",
@@ -979,8 +1069,50 @@
       "blob": "7d3aeb8c219bf20aea4cbc321892fca9cbd582f1"
     },
     "skills/statechart/scripts/statechart.ts": {
-      "action": "copy",
-      "blob": "43ee983edfa7b1fa76ddab07e0e99cba897373b9"
+      "action": "transform",
+      "blob": "43ee983edfa7b1fa76ddab07e0e99cba897373b9",
+      "edits": [
+        {
+          "find": "import { type ChildProcess, spawn } from",
+          "replace": "import { type ChildProcess, spawn, spawnSync } from",
+          "count": 1
+        },
+        {
+          "find": "[--view FILE] [--out DIR]\n",
+          "replace": "[--view FILE] [--out DIR] [--open]\n",
+          "count": 1
+        },
+        {
+          "find": "  --out DIR      Where to write report.md, chart.mmd, tlc.out, and tlc-RULE.out for each\n",
+          "replace": "  --out DIR      Where to write report.md, chart.mmd with chart.json and chart.html, tlc.out,\n                 and tlc-RULE.out for each\n",
+          "count": 1
+        },
+        {
+          "find": "                 be new or empty. Default: SPEC-chart.\n",
+          "replace": "                 be new or empty. Default: SPEC-chart.\n  --open         Open chart.html in the default browser after the command writes it.\n",
+          "count": 1
+        },
+        {
+          "find": "out: { type: \"string\" } },",
+          "replace": "out: { type: \"string\" }, open: { type: \"boolean\" } },",
+          "count": 1
+        },
+        {
+          "find": "const codeOf = (error: unknown) =>",
+          "replace": "// --open is the only thing that starts a program other than the checker.\nfunction openPage(file: string) {\n  const [command, args] =\n    process.platform === \"darwin\"\n      ? [\"open\", [file]]\n      : process.platform === \"win32\"\n        ? [\"cmd\", [\"/c\", \"start\", '\"\"', file]]\n        : [\"xdg-open\", [file]];\n  const r = spawnSync(command, args, { stdio: \"ignore\", timeout: 10_000 });\n  if (r.error || r.status !== 0)\n    console.error(`Cannot open ${file} with ${command}: ${r.error ? messageOf(r.error) : `exit ${r.status}`}.`);\n}\n\nconst codeOf = (error: unknown) =>",
+          "count": 1
+        },
+        {
+          "find": "      console.log(`\\nWrote ${out}`);\n",
+          "replace": "      console.log(`\\nWrote ${out}`);\n      if (flags.open) {\n        const page = path.join(dest, \"chart.html\");\n        if (fs.existsSync(page)) openPage(page);\n        else console.error(\"There is no chart.html to open, because there is no chart.\");\n      }\n",
+          "count": 1
+        },
+        {
+          "find": "group(vars), colors, and title. state()",
+          "replace": "group(vars), colors, title, and rules. state()",
+          "count": 1
+        }
+      ]
     },
     "skills/statechart/scripts/test/ConfigOracle.java": {
       "action": "omit",
@@ -2872,8 +3004,25 @@
       "blob": "9b16905d0a049715f942bdbe4bf3a3a80be02bad"
     },
     "skills/statechart/scripts/worker.ts": {
-      "action": "copy",
-      "blob": "9559314668f6573e17db7c278d05f5776b235ebc"
+      "action": "transform",
+      "blob": "9559314668f6573e17db7c278d05f5776b235ebc",
+      "edits": [
+        {
+          "find": "import { compile } from \"./pipeline.ts\";\n",
+          "replace": "import { writePage } from \"./backends/page.ts\";\nimport { loadPele } from \"./pele.ts\";\nimport { compile } from \"./pipeline.ts\";\n",
+          "count": 1
+        },
+        {
+          "find": "const { files, exit } = compile(",
+          "replace": "const { files, exit, page } = compile(",
+          "count": 1
+        },
+        {
+          "find": "  fs.renameSync(draft, path.join(stage, \"done\"));",
+          "replace": "  if (page)\n    await writePage(draft, page, { spec: path.basename(specFile), config: path.basename(configFile) }, loadPele);\n  fs.renameSync(draft, path.join(stage, \"done\"));",
+          "count": 1
+        }
+      ]
     },
     "skills/swarm/SKILL.md": {
       "action": "transform",

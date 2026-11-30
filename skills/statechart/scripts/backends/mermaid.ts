@@ -82,7 +82,7 @@ const code = (s: string, ref: (n: number) => string) =>
   encode(s, ref)
     .replace(MARKER, `${ref(0x2060)}"`)
     .replace(HAZARD, (c) => ref(c.charCodeAt(0)));
-const esc = (s: string, quoted = false) => {
+export const esc = (s: string, quoted = false) => {
   const plain = code(s, (n) => `#${n};`);
   const out = quoted ? plain.replaceAll('"', "#34;") : plain;
   if (!out.trim()) return "#32;";

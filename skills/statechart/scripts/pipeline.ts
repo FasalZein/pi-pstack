@@ -49,6 +49,7 @@ export function project(graph: Graph, walked: Walk, view: View, found: Bug[]) {
   const { labels, chart } = lie ? draw(asParents(walked, answers)) : first;
   loopCheck(chart, labels, walked, found);
   return {
+    labels,
     chart: lift(lie ? { ...chart, lie } : chart),
     stories: storiesOf(graph, found, walked, first.labels),
   };
@@ -58,10 +59,10 @@ export function compile(result: CheckResult, view: CheckedView) {
   const walked = walk(result.graph);
   const found = [...(result.paths ?? bugs(result.graph, walked))].sort(shortestFirst);
   for (const p of result.properties) if (p.bug) found.push({ rule: p.rule, ...p.bug });
-  const { chart, stories } =
+  const { chart, stories, labels } =
     found.length || !result.paths
       ? project(result.graph, walked, view, found)
-      : { chart: undefined, stories: new Map<Bug, Story>() };
+      : { chart: undefined, stories: new Map<Bug, Story>(), labels: undefined };
   const text = report(result, found, chart, stories);
   const files = new Map<string, Iterable<string | Uint8Array>>();
   if (chart) files.set("chart.mmd", inParts(mermaidLines(chart)));
@@ -72,5 +73,6 @@ export function compile(result: CheckResult, view: CheckedView) {
   for (const { rule, outcome, messages } of [...result.rules, ...result.properties])
     if (outcome === "broken" && messages && !drawn.has(ruleKey(rule)))
       files.set(`tlc-${rule.name}.out`, plainText(messages));
-  return { report: text, files, exit: result.exit };
+  const page = chart && labels ? { result, chart, labels, walked, found, view } : undefined;
+  return { report: text, files, exit: result.exit, page };
 }

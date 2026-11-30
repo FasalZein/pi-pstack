@@ -1,0 +1,122 @@
+[
+ [
+  "open",
+  "PAGE_URL"
+ ],
+ [
+  "wait",
+  "--text",
+  "No manager commits while another aborts."
+ ],
+ [
+  "wait",
+  "--fn",
+  "document.querySelectorAll('.map-svg [data-state]').length > 0"
+ ],
+ [
+  "click",
+  ".map-svg:not(.ov-svg) [data-state=\"s1\"]"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const s = d.states.find((x) => x.id === 's1'); return location.hash === '#s1' && [...document.querySelectorAll('.map-svg:not(.ov-svg) [data-state=\"s1\"]')].some((n) => n.classList.contains('sel')) && document.getElementById('panel').textContent.includes(s.label); })()"
+ ],
+ [
+  "press",
+  "f"
+ ],
+ [
+  "wait",
+  "--fn",
+  "document.documentElement.classList.contains('fs-map')"
+ ],
+ [
+  "screenshot",
+  "SHOT-fullscreen.png"
+ ],
+ [
+  "press",
+  "Escape"
+ ],
+ [
+  "wait",
+  "--fn",
+  "!document.documentElement.classList.contains('fs-map') && (() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const s = d.states.find((x) => x.id === 's1'); return location.hash === '#s1' && [...document.querySelectorAll('.map-svg:not(.ov-svg) [data-state=\"s1\"]')].some((n) => n.classList.contains('sel')) && document.getElementById('panel').textContent.includes(s.label); })() && document.activeElement === document.querySelector('[data-k=\"fs\"]')"
+ ],
+ [
+  "focus",
+  "[data-k=\"play-0\"]"
+ ],
+ [
+  "press",
+  "Enter"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const p = d.paths[0]; const want = p.steps[0].states; const lit = [...document.querySelectorAll('.map-svg [data-state].lit')].map((n) => n.dataset.state); return location.hash === '#path/' + encodeURIComponent(p.rule) + '/0' && document.querySelector('li[aria-current=step] .n')?.textContent === '0' && lit.length === want.length && want.every((id) => lit.includes(id)); })()"
+ ],
+ [
+  "press",
+  "ArrowRight"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const p = d.paths[0]; const want = p.steps[1].states; const lit = [...document.querySelectorAll('.map-svg [data-state].lit')].map((n) => n.dataset.state); return location.hash === '#path/' + encodeURIComponent(p.rule) + '/1' && document.querySelector('li[aria-current=step] .n')?.textContent === '1' && lit.length === want.length && want.every((id) => lit.includes(id)); })()"
+ ],
+ [
+  "press",
+  "ArrowRight"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const p = d.paths[0]; const want = p.steps[2].states; const lit = [...document.querySelectorAll('.map-svg [data-state].lit')].map((n) => n.dataset.state); return location.hash === '#path/' + encodeURIComponent(p.rule) + '/2' && document.querySelector('li[aria-current=step] .n')?.textContent === '2' && lit.length === want.length && want.every((id) => lit.includes(id)); })()"
+ ],
+ [
+  "screenshot",
+  "SHOT-play.png"
+ ],
+ [
+  "press",
+  "ArrowLeft"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const p = d.paths[0]; const want = p.steps[1].states; const lit = [...document.querySelectorAll('.map-svg [data-state].lit')].map((n) => n.dataset.state); return location.hash === '#path/' + encodeURIComponent(p.rule) + '/1' && document.querySelector('li[aria-current=step] .n')?.textContent === '1' && lit.length === want.length && want.every((id) => lit.includes(id)); })()"
+ ],
+ [
+  "click",
+  "[data-k=\"fold\"]"
+ ],
+ [
+  "wait",
+  "--fn",
+  "!!document.querySelector('.ov-svg [data-state]')"
+ ],
+ [
+  "screenshot",
+  "SHOT-overview.png"
+ ],
+ [
+  "click",
+  ".ov-svg [data-state=\"g0\"]"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const name = d.overview.nodes.g0; const svg = document.querySelector('.map-svg'); const kept = [...svg.querySelectorAll('[data-state].match')].map((n) => n.dataset.state).sort(); const want = d.states.filter((s) => s.group === name).map((s) => s.id).sort(); return !document.querySelector('.ov-svg') && svg.classList.contains('filtering') && JSON.stringify(kept) === JSON.stringify(want); })()"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const b = document.querySelector('[data-k=\"ph-' + d.overview.nodes.g0 + '\"]'); return !!b && b.getAttribute('aria-pressed') === 'true'; })()"
+ ],
+ [
+  "screenshot",
+  "SHOT-phase.png"
+ ]
+]
