@@ -48,6 +48,9 @@ const TRANSFORMED: Record<string, string> = {
   "no-comments/SKILL.md": "skills/no-comments/SKILL.md",
   "no-comments/references/comment-sicko.md": "agents/comment-sicko.md",
   ...Object.fromEntries(TRANSFORMED_35.map((s) => [`${s}/SKILL.md`, `skills/${s}/SKILL.md`])),
+  // Owner decision: the formal verification skills check TLA+ models with everystate, not Java TLC.
+  ...Object.fromEntries(FORMAL_VERIFICATION.map((s) => [`${s}/SKILL.md`, `skills/${s}/SKILL.md`])),
+  "statechart/scripts/run.ts": "skills/statechart/scripts/run.ts",
 };
 const PINNED_COMMIT = "792440e8a560a4a3f63748cdee70491ecd412982";
 

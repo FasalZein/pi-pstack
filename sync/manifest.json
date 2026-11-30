@@ -255,8 +255,15 @@
       "blob": "c45e06f48a0982ae19f92c6e83a8cd05988097a3"
     },
     "skills/create-formal-verification-skill/SKILL.md": {
-      "action": "copy",
-      "blob": "92f7aa4fa966b857dd7fcc994b3c59650767c878"
+      "action": "transform",
+      "blob": "92f7aa4fa966b857dd7fcc994b3c59650767c878",
+      "edits": [
+        {
+          "find": "and TLA+ is the default for that in any language.",
+          "replace": "and TLA+ is the default for that in any language. Check a TLA+ model with everystate (`npx everystate`), a model checker with TLC's command line, output and exit codes that needs no Java, and pin its version in the command of the generated skill.",
+          "count": 1
+        }
+      ]
     },
     "skills/create-verification-skill/SKILL.md": {
       "action": "omit",
@@ -339,8 +346,15 @@
       "blob": "9eef27f92f8029137a7bfa7378305b075df9dc4f"
     },
     "skills/maintain-formal-verification-skill/SKILL.md": {
-      "action": "copy",
-      "blob": "5d2f7f2228a3b771ca5b03124fc265ddfc53c5fc"
+      "action": "transform",
+      "blob": "5d2f7f2228a3b771ca5b03124fc265ddfc53c5fc",
+      "edits": [
+        {
+          "find": " Then follow the verify skill once as the next agent would",
+          "replace": " When a TLA+ check still runs on Java TLC, move its command to everystate at a pinned version, and confirm that the verdict and the state counts are the same before and after. Then follow the verify skill once as the next agent would",
+          "count": 1
+        }
+      ]
     },
     "skills/maintain-verification-skill/SKILL.md": {
       "action": "transform",
@@ -816,8 +830,20 @@
       "blob": "052e53b7e1090579eaec1d3d59f7a1cd2f2e452a"
     },
     "skills/statechart/SKILL.md": {
-      "action": "copy",
-      "blob": "18d653a810dfbb3ea35a6ed88bcfe8cb84f0a893"
+      "action": "transform",
+      "blob": "18d653a810dfbb3ea35a6ed88bcfe8cb84f0a893",
+      "edits": [
+        {
+          "find": "The first run installs TLC and Java with mise and needs the network.",
+          "replace": "The command checks the spec with everystate, a TLA+ model checker with TLC's command line and output, at a pinned version through `npx`. It needs no Java. The first run downloads it and needs the network. To check with Java TLC instead, set `TLA2TOOLS` to the path of `tla2tools.jar` and `JAVA` to a java binary.",
+          "count": 1
+        },
+        {
+          "find": "That happens only when Java runs with `-XX:+UseParallelGC`",
+          "replace": "That happens only with Java TLC, when Java runs with `-XX:+UseParallelGC`",
+          "count": 1
+        }
+      ]
     },
     "skills/statechart/references/render.md": {
       "action": "copy",
@@ -928,8 +954,25 @@
       "blob": "f12a2e07f6e4fe283cfd1b2fc0d3f83dd3d75758"
     },
     "skills/statechart/scripts/run.ts": {
-      "action": "copy",
-      "blob": "45e13dcb4d4ee41d4437ed64e3177fe1a412ae56"
+      "action": "transform",
+      "blob": "45e13dcb4d4ee41d4437ed64e3177fe1a412ae56",
+      "edits": [
+        {
+          "find": "const TLC_TOOL =\n  \"http:tla2tools[url=https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar,checksum=sha256:936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88]@1.7.4\";\nconst JAVA_TOOL = \"java@temurin-25\";\n",
+          "replace": "const EVERYSTATE = \"everystate@0.4.3\";\n",
+          "count": 1
+        },
+        {
+          "find": "  if (TLA2TOOLS) return { jar: TLA2TOOLS, java: JAVA || \"java\" };\n  const mise = (...args: string[]) =>\n    runChild(\"mise\", args, { cwd, env: { ...process.env, MISE_CEILING_PATHS: cwd } });\n  const where = () =>\n    Promise.all([mise(\"where\", TLC_TOOL), mise(\"which\", \"java\", \"--tool\", JAVA_TOOL)]);\n  let found = await where();\n  if (found.some((r) => r.status !== 0)) {\n    const r = await mise(\"install\", JAVA_TOOL, TLC_TOOL);\n    if (r.status !== 0)\n      throw new Error(\n        `Cannot find TLC: mise install failed: ${r.error?.message ?? r.stderr.trim()}\\nOr set TLA2TOOLS to the path of tla2tools.jar, and JAVA to a java binary (Java 11 or later).`,\n      );\n    found = await where();\n  }\n  return {\n    jar: path.join(found[0].stdout.trim(), \"tla2tools.jar\"),\n    java: JAVA || found[1].stdout.trim(),\n  };\n}",
+          "replace": "  if (TLA2TOOLS) return { jar: TLA2TOOLS, java: JAVA || \"java\", prefix: [] };\n  // everystate stands in for `java -cp tla2tools.jar <main class>`: it ignores the JVM flags and the jar.\n  const prefix = [\"--yes\", EVERYSTATE, \"java\"];\n  const r = await runChild(\"npx\", [\"--yes\", EVERYSTATE, \"--version\"], { cwd, env: process.env });\n  if (r.status !== 0)\n    throw new Error(\n      `Cannot start the model checker: npx --yes ${EVERYSTATE} --version failed: ${r.error?.message ?? (r.stderr.trim() || `exit ${r.status}`)}\\nThe first run downloads everystate with npx and needs the network. Or check with Java TLC: set TLA2TOOLS to the path of tla2tools.jar, and JAVA to a java binary (Java 11 or later).`,\n    );\n  return { jar: \"tla2tools.jar\", java: \"npx\", prefix };\n}",
+          "count": 1
+        },
+        {
+          "find": "        tlc.java,\n        [\n",
+          "replace": "        tlc.java,\n        [\n          ...tlc.prefix,\n",
+          "count": 1
+        }
+      ]
     },
     "skills/statechart/scripts/statechart": {
       "action": "copy",
