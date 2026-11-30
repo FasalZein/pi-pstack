@@ -1,0 +1,34 @@
+[
+ [
+  "open",
+  "PAGE_URL"
+ ],
+ [
+  "wait",
+  "--fn",
+  "document.querySelectorAll('.map-svg [data-state]').length > 0"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const o = new DOMParser().parseFromString(d.overview.svg, 'image/svg+xml'); const box = (name) => { const id = Object.keys(d.overview.nodes).find((k) => d.overview.nodes[k] === name); const m = /\\((\\d+) states?\\)/.exec(o.querySelector('[data-id=\"' + id + '\"]')?.textContent || ''); return m ? +m[1] : -1; }; const n = d.groups.reduce((a, g) => a + box(g.name), 0); return n === 39 && d.states.length > 40 && !document.querySelector('.ov-svg') && !!document.querySelector('.map-svg [data-state]'); })()"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const o = new DOMParser().parseFromString(d.overview.svg, 'image/svg+xml'); const box = (name) => { const id = Object.keys(d.overview.nodes).find((k) => d.overview.nodes[k] === name); const m = /\\((\\d+) states?\\)/.exec(o.querySelector('[data-id=\"' + id + '\"]')?.textContent || ''); return m ? +m[1] : -1; }; return d.groups.every((g) => box(g.name) > 0 && document.querySelector('[data-k=\"ph-' + g.name + '\"] .num')?.textContent === String(box(g.name))); })()"
+ ],
+ [
+  "click",
+  "[data-k=\"ph-Waiting\"]"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const o = new DOMParser().parseFromString(d.overview.svg, 'image/svg+xml'); const box = (name) => { const id = Object.keys(d.overview.nodes).find((k) => d.overview.nodes[k] === name); const m = /\\((\\d+) states?\\)/.exec(o.querySelector('[data-id=\"' + id + '\"]')?.textContent || ''); return m ? +m[1] : -1; }; const n = box('Waiting'); const p = document.getElementById('panel'); const rows = p.querySelectorAll('[data-k^=\"pst-\"]').length; return p.querySelector('h2')?.textContent === 'Waiting' && p.textContent.includes(n + ' states') && rows === n; })()"
+ ],
+ [
+  "screenshot",
+  "SHOT-phase.png"
+ ]
+]

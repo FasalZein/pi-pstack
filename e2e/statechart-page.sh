@@ -2,7 +2,7 @@
 # End to end on the designer's page (assets/chart.html), opened from disk in agent-browser with real clicks and
 # key presses: the rule's sentence, a click on a state, f and Esc for full screen with the same state selected,
 # a path played forward and back with the state of every region lit, the overview by phase, a chart of more than
-# 40 states that opens folded, a hostile drawing that runs nothing and fetches nothing; no console error, no page error and no request besides the page.
+# 40 states that opens folded, phase counts on a chart with grouped parents, a hostile drawing that runs nothing and fetches nothing; no console error, no page error and no request besides the page.
 # Usage: e2e/statechart-page.sh SCREENSHOT-DIR
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
@@ -41,4 +41,7 @@ chart "$corpus/TwoPhase/TwoPhase.tla" --view "$repo/e2e/twophase-groups.mjs" --o
 flow statechart-overview "$out/groups"
 chart "$repo/e2e/JobQueue.tla" --view "$repo/e2e/jobqueue-view.mjs" --out "$out/large"
 flow statechart-large "$out/large"
+# Phases with grouped parents: the phase buttons, the phase panel and the fold count states as the overview does.
+chart "$repo/e2e/JobQueue.tla" --view "$repo/e2e/jobqueue-parents.mjs" --out "$out/parents"
+flow statechart-parents "$out/parents"
 echo PASS

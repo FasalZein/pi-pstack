@@ -275,6 +275,8 @@ const STEP = new Map(D.steps.map((t) => [t.id, t]));
 const out = new Map(), into = new Map();
 for (const t of D.steps) { (out.get(t.from) || out.set(t.from, []).get(t.from)).push(t); (into.get(t.to) || into.set(t.to, []).get(t.to)).push(t); }
 const GROUP = new Map(D.groups.map((g) => [g.name, g]));
+// The chart's states, as the overview and counts.chartStates count them: parents are boxes around states, not states.
+const LEAVES = D.states.filter((s) => !s.composite);
 // Two drawings of one chart: 'wide' (left to right) is pinned in a band across the top, 'tall' (top to bottom) in a column on the left.
 const MAPS = D.maps;
 let M = null, nodeOf = new Map(), edgeOfStep = new Map(), size = [1, 1];
@@ -380,7 +382,7 @@ const nodeEl = (sid) => svg.querySelector('[data-id="' + CSS.escape(nodeOf.get(s
 const edgeEls = (eid) => svg.querySelectorAll('[data-edge="' + CSS.escape(eid) + '"]');
 function buildMap() {
   svg = mapSvg(M.svg); svg.classList.add("map-svg"); svg.setAttribute("role", "group");
-  svg.setAttribute("aria-label", "Map: " + plural(D.states.length, "state") + ", " + plural(M.edges.length, "arrow") + ". Tab to a state or an arrow, Enter shows it.");
+  svg.setAttribute("aria-label", "Map: " + plural(LEAVES.length, "state") + ", " + plural(M.edges.length, "arrow") + ". Tab to a state or an arrow, Enter shows it.");
   for (const [nid, sid] of Object.entries(M.nodes)) {
     const g = svg.querySelector('[data-id="' + CSS.escape(nid) + '"]:is(.pele-node,.pele-cluster)'); if (!g) throw new Error("chart: no SVG node " + nid);
     const s = ST.get(sid); const box = g.querySelector(":scope>rect") || g.querySelector("rect"); if (box) box.classList.add("box");
@@ -511,7 +513,7 @@ function buildOverview() {
   for (const [nid, key] of Object.entries(o.nodes)) {
     const g = s.querySelector('.pele-node[data-id="' + CSS.escape(nid) + '"]'); if (!g) continue;
     const box = g.querySelector("rect"); if (box) box.classList.add("box");
-    const isPhase = GROUP.has(key); const n = isPhase ? D.states.filter((x) => x.group === key).length : 1;
+    const isPhase = GROUP.has(key); const n = isPhase ? LEAVES.filter((x) => x.group === key).length : 1;
     const bad = isPhase ? D.states.some((x) => x.group === key && x.marks.includes("breaks")) ? "breaks a rule" : D.states.some((x) => x.group === key && x.marks.includes("mayBreak")) ? "breaks a rule in some cases" : "" : "";
     if (bad && box) { const x = +box.getAttribute("x"), y = +box.getAttribute("y"), w = +box.getAttribute("width"); const bd = svgEl("g", { class: "badge" + (bad.includes("some") ? " may" : ""), "aria-hidden": "true" }); bd.append(svgEl("circle", { cx: x + w - 2, cy: y + 2, r: 9 })); const t = svgEl("text", { x: x + w - 2, y: y + 2 }); t.textContent = "!"; bd.append(t); g.append(bd); }
     g.dataset.state = nid; g.setAttribute("tabindex", "0"); g.setAttribute("role", "button");
@@ -567,7 +569,7 @@ function finder() {
     h("div", { class: "finder" }, h("label", { class: "search" }, icon("magnifying-glass", 15), input),
       D.groups.length ? h("div", { class: "phases", role: "group", "aria-label": "Show only states of a phase" }, h("span", { class: "small muted" }, "Phases:"),
         D.groups.map((g) => h("button", { type: "button", class: "phase", "data-k": "ph-" + g.name, "aria-pressed": String(ui.phases.has(g.name)), onclick: () => { if (ui.folded) { openPhase(g.name); return; } const p = new Set(ui.phases); p.has(g.name) ? p.delete(g.name) : p.add(g.name); set({ phases: p }, {}); } },
-          h("span", { class: "sw " + g.color, "aria-hidden": "true" }), g.name, h("span", { class: "muted num" }, String(D.states.filter((s) => s.group === g.name).length))))) : null),
+          h("span", { class: "sw " + g.color, "aria-hidden": "true" }), g.name, h("span", { class: "muted num" }, String(LEAVES.filter((s) => s.group === g.name).length))))) : null),
     h("div", { class: "hits", id: "hits", "aria-live": "polite" }));
 }
 function fillHits() {
@@ -612,7 +614,7 @@ function statePanel(s) {
 }
 // A phase opened from the overview or kept alone: its name and colour, its count, its states as rows (states with a mark first).
 function phasePanel(g) {
-  const all = D.states.filter((s) => s.group === g.name); const rows = all.filter((s) => s.marks.length).concat(all.filter((s) => !s.marks.length));
+  const all = LEAVES.filter((s) => s.group === g.name); const rows = all.filter((s) => s.marks.length).concat(all.filter((s) => !s.marks.length));
   return [
     h("div", { class: "p-head" }, h("div", { class: "p-title" }, h("span", { class: "crumb" }, "A phase"), h("h2", null, g.name),
       h("div", { class: "chips" }, h("span", { class: "chip" }, swatch(g), plural(all.length, "state"))))),
@@ -746,7 +748,7 @@ function fillModes() {
     h("button", { type: "button", "data-k": "mode-" + k, "aria-pressed": String(ui.mode === k && !ui.folded), onclick: () => unfold() || set(k === "play" ? { mode: "play", at: ui.mode === "play" ? ui.at : 0 } : { mode: "explore", sel: ui.sel || baseFocus() || (D.states.find((s) => s.start) || D.states[0]).id, step: null }, { camera: true }) }, t)));
 }
 function fillPanel() {
-  if (ui.folded) { panelEl.replaceChildren(fsClose,h("p", null, "The chart has " + plural(D.states.length, "state") + " in " + plural(D.groups.length, "phase") + ", too many to read at once. Pick a phase on the map to open it at a readable size, or play a path from the verdict."), legendNote()); return; }
+  if (ui.folded) { panelEl.replaceChildren(fsClose,h("p", null, "The chart has " + plural(LEAVES.length, "state") + " in " + plural(D.groups.length, "phase") + ", too many to read at once. Pick a phase on the map to open it at a readable size, or play a path from the verdict."), legendNote()); return; }
   const p = curPath();
   const kids = p ? playPanel() : ui.step && STEP.has(ui.step) ? stepPanel(STEP.get(ui.step)) : phaseShown() ? phasePanel(phaseShown()) : ui.sel && ST.has(ui.sel) ? statePanel(ST.get(ui.sel)) : [h("p", { class: "muted" }, "Pick a state or an arrow on the map.")];
   panelEl.replaceChildren(fsClose, ...[].concat(kids).flat().filter(Boolean));
@@ -770,7 +772,7 @@ app.append(h("main", { class: "page" }, header(), verdict(), workbench()));
 panelEl.tabIndex = -1;
 Object.assign(ui, readHash());
 // A chart of more than about 40 states opens folded on its phases, unless the address names a place in it.
-ui.folded = !!D.overview && D.states.length > 40 && location.hash.length <= 1;
+ui.folded = !!D.overview && LEAVES.length > 40 && location.hash.length <= 1;
 if (D.overview) ovSvg = buildOverview();
 applyPlace();
 if (ui.folded) { frameEl.replaceChildren(ovSvg); fitOverview(); }
