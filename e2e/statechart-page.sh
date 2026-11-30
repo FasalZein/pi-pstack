@@ -25,15 +25,20 @@ flow() { # flow NAME CHART-DIR
     agent-browser --session "$session" eval "(() => JSON.stringify({ url: location.href, html: document.documentElement.className, lit: [...document.querySelectorAll('.map-svg [data-state].lit')].map((n) => n.dataset.state), sel: [...document.querySelectorAll('.map-svg [data-state].sel')].map((n) => n.dataset.state), focus: document.activeElement?.dataset?.k ?? document.activeElement?.tagName, y: scrollY, panel: document.getElementById('panel')?.textContent.slice(0, 120) }))()" >&2
     exit 1
   }
-  local errors console requests
+  local errors console listing requests others
   errors=$(agent-browser --session "$session" errors)
   console=$(agent-browser --session "$session" console)
+  # A failed or empty listing is no observation: only a listing that holds the page's own document counts.
+  if ! listing=$(agent-browser --session "$session" network requests); then echo "FAIL $1: the request listing failed" >&2; exit 1; fi
+  # A here-string, not a pipe: grep -q stops at the first match, and with pipefail the writer's SIGPIPE would fail the check.
+  if ! grep -q "GET file://$2/chart.html (Document)" <<<"$listing"; then echo "FAIL $1: the request listing does not hold the page itself" >&2; exit 1; fi
   # data: URLs (the page's own fonts and icons) are not requests over the network.
-  requests=$(agent-browser --session "$session" network requests | grep -v "^$" | grep -v "] GET data:" || true)
+  requests=$(printf '%s\n' "$listing" | grep -v "^$" | grep -v "] GET data:" || true)
   printf 'errors: %s\nconsole: %s\nrequests: %s\n' "$errors" "$console" "$requests"
-  if printf '%s\n%s\n' "$errors" "$console" | grep -qi error; then echo "FAIL $1: console or page error" >&2; exit 1; fi
+  if grep -qi error <<<"$errors"$'\n'"$console"; then echo "FAIL $1: console or page error" >&2; exit 1; fi
   # Only file:// loads of the chart pages; anything else is a request the page must not make.
-  if printf '%s\n' "$requests" | grep -v "GET file://$out/[a-z]*/chart.html (Document)" | grep -q .; then echo "FAIL $1: a request besides the page" >&2; exit 1; fi
+  others=$(grep -v "GET file://$out/[a-z]*/chart.html (Document)" <<<"$requests" || true)
+  if [ -n "$others" ]; then echo "FAIL $1: a request besides the page" >&2; exit 1; fi
 }
 chart "$corpus/TwoPhase/TwoPhase.tla" --view "$repo/e2e/twophase-flat.mjs" --out "$out/flat"
 flow statechart-page "$out/flat"
