@@ -871,7 +871,7 @@
       "edits": [
         {
           "find": "When Pele throws a `PeleError`, show the user the Mermaid text and the error.",
-          "replace": "When Pele throws a `PeleError`, show the user the Mermaid text and the error.\n\nThe command already draws `chart.mmd` with this version and these options for `chart.html`: `chart.json` holds the drawing top to bottom under `maps.tall` and left to right under `maps.wide`. Both leave out the Legend box, because the page draws its own legend with the sentences of the view's `rules`. It installs Pele into `~/.cache/statechart/pele-1.9.0` (`$XDG_CACHE_HOME`, or `$STATECHART_CACHE`, moves it) on the first run. When Pele cannot be installed or cannot draw the chart, the command writes `report.md`, `chart.mmd` and `tlc.out` without `chart.json` and `chart.html`, and prints one line with the cause. Render `chart.mmd` as above in that case.",
+          "replace": "When Pele throws a `PeleError`, show the user the Mermaid text and the error.\n\nThe command already draws `chart.mmd` with this version and these options for `chart.html`: `chart.json` holds the drawing top to bottom under `maps.tall` and left to right under `maps.wide`. Both leave out the Legend box, because the page draws its own legend of the marks; the sentences of the view's `rules` appear in its verdict and its panels. It installs Pele into `~/.cache/statechart/pele-1.9.0` (`$XDG_CACHE_HOME`, or `$STATECHART_CACHE`, moves it) on the first run. When Pele cannot be installed or cannot draw the chart, the command writes `report.md`, `chart.mmd` and `tlc.out` without `chart.json` and `chart.html`, and prints one line with the cause. Render `chart.mmd` as above in that case.",
           "count": 1
         }
       ]
