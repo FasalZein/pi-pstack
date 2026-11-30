@@ -64,7 +64,7 @@ export function* fileLines(file: string) {
   }
 }
 
-const EVERYSTATE = "everystate@0.4.1";
+const EVERYSTATE = "everystate@0.4.3";
 export const PINNED_FLAGS = ["-workers", "1", "-fp", "0", "-lncheck", "final"];
 const SANY_ERRORS = /^\*\*\* ?(?:Errors|Abort messages|Parse Error)/m;
 
