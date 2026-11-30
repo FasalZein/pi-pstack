@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Statechart</title>
@@ -356,14 +357,16 @@ let svg = null, frameEl = null;
 function cleanSvg(text) {
   const doc = new DOMParser().parseFromString(text, "image/svg+xml"); const s = doc.documentElement;
   if (!s || s.nodeName !== "svg") throw new Error("chart: the map is not an SVG");
-  // A drawing is shapes and text. Nothing in it may run code or fetch: no script, no handler, no link, no outside picture or style sheet, no animation that could set one.
-  const outside = (v) => /@import|url\(\s*["']?(?!#)/i.test(v);
-  s.querySelectorAll("script,foreignObject,image,a,use,iframe,object,embed,audio,video,animate,animateTransform,animateMotion,set").forEach((n) => n.remove());
-  s.querySelectorAll("style").forEach((n) => { if (outside(n.textContent)) n.remove(); });
-  for (const el of [s, ...s.querySelectorAll("*")]) for (const a of [...el.attributes]) {
-    const n = a.name.toLowerCase();
-    if (/^on/.test(n) || ((n === "href" || n.endsWith(":href")) && !a.value.trim().startsWith("#")) || outside(a.value)) el.removeAttribute(a.name);
-  }
+  // A drawing is shapes and text. Nothing in it may run code or fetch. Only what Pele writes stays: SVG elements of
+  // the kinds it draws (no style element, no link, no picture), attributes of the names it writes, and no
+  // attribute value that could name a URL, an escape or an at-rule.
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const ELEMENTS = new Set(["svg", "g", "path", "rect", "circle", "text", "tspan"]);
+  const ATTRIBUTES = new Set(["aria-roledescription", "class", "d", "data-id", "fill", "fill-opacity", "font-size", "font-weight", "height", "r", "role", "rx", "stroke", "stroke-dasharray", "stroke-linecap", "style", "text-anchor", "transform", "viewBox", "width", "x", "xml:space", "y"]);
+  const named = (v) => /url|image|src|\\|@|:\/\//i.test(v);
+  if (s.namespaceURI !== SVG_NS) throw new Error("chart: the map is not an SVG");
+  for (const el of [...s.querySelectorAll("*")]) if (el.namespaceURI !== SVG_NS || !ELEMENTS.has(el.localName)) el.remove();
+  for (const el of [s, ...s.querySelectorAll("*")]) for (const a of [...el.attributes]) if (!ATTRIBUTES.has(a.name) || named(a.value)) el.removeAttribute(a.name);
   return document.importNode(s, true);
 }
 // The page colours a drawing itself, in both themes: the colours Pele wrote into a state for the report's picture go, and a state's own box carries the class the theme paints.
