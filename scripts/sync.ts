@@ -43,9 +43,17 @@ export function gitBlobSha(bytes: Buffer): string {
   return createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
 }
 
-function listFiles(dir: string): string[] {
+/** The files under `dir`. With `noLinks`, a symlink is an error (a local file must be the file itself). */
+function listFiles(dir: string, noLinks?: { label: string }): string[] {
   if (!existsSync(dir)) return [];
-  return readdirSync(dir, { recursive: true, withFileTypes: true })
+  const entries = readdirSync(dir, { recursive: true, withFileTypes: true });
+  if (noLinks)
+    for (const d of entries)
+      if (d.isSymbolicLink()) {
+        const path = relative(dir, join(d.parentPath, d.name)).split("\\").join("/");
+        throw new Error(`${noLinks.label}/${path}: a symlink cannot ship; put the file itself under ${noLinks.label}/`);
+      }
+  return entries
     .filter((d) => d.isFile())
     .map((d) => relative(dir, join(d.parentPath, d.name)).split("\\").join("/"))
     .sort();
@@ -125,12 +133,16 @@ export function buildOutput(vendorDir: string, manifest: Manifest, localDir?: st
   const listed = checkedInventory(vendorDir, manifest);
   const out = new Map<string, OutputFile>();
   const targets: [string, string][] = [];
+  const omitted = new Set<string>();
   for (const path of listed) {
     const entry = manifest.files[path];
     const bytes = readFileSync(join(vendorDir, path));
     const actual = gitBlobSha(bytes);
     if (actual !== entry.blob) throw new Error(`blob mismatch for ${path}: expected ${entry.blob}, found ${actual}`);
-    if (entry.action === "omit") continue;
+    if (entry.action === "omit") {
+      omitted.add(path.toLowerCase());
+      continue;
+    }
     const shippedPath = checkedTarget(path, entry);
     if (!shippedPath.startsWith(SHIPPED_PREFIX)) throw new Error(`${shippedPath}: only files under ${SHIPPED_PREFIX} can ship`);
     const target = shippedPath.slice(SHIPPED_PREFIX.length);
@@ -140,9 +152,11 @@ export function buildOutput(vendorDir: string, manifest: Manifest, localDir?: st
       executable: isExecutable(join(vendorDir, path)),
     });
   }
-  // A local file adds to the upstream tree; it never replaces an upstream file (requireDistinctTargets).
-  for (const path of localDir === undefined ? [] : listFiles(localDir)) {
+  // A local file adds to the upstream tree; it never replaces an upstream file (requireDistinctTargets), not even
+  // one that the manifest omits.
+  for (const path of localDir === undefined ? [] : listFiles(localDir, { label: "local" })) {
     if (!path.startsWith(SHIPPED_PREFIX)) throw new Error(`local/${path}: only files under ${SHIPPED_PREFIX} can ship`);
+    if (omitted.has(path.toLowerCase())) throw new Error(`local/${path}: ${path} is an upstream file that the manifest omits; a local file cannot ship in its place`);
     const target = path.slice(SHIPPED_PREFIX.length);
     targets.push([target, `local/${path}`]);
     out.set(target, { bytes: readFileSync(join(localDir!, path)), executable: isExecutable(join(localDir!, path)) });
