@@ -177,14 +177,19 @@ const same = (what: string, a: unknown, b: unknown) => {
 };
 
 type Marked = { marks: Mark[]; breaks: string[] };
-/** The marks of a parent: from the model states behind it, as the checker found them. */
-function parentMarks(members: number[], walked: Walk): Marked {
-  const broken = new Set<string>();
-  let all = true;
-  for (const i of members) for (const r of walked.states[i].breaks) broken.add(r.name);
-  for (const i of members) all &&= [...broken].every((n) => walked.states[i].breaks.some((r) => r.name === n));
-  const breaks = [...broken].sort();
-  return { marks: breaks.length ? [all ? "breaks" : "mayBreak"] : [], breaks };
+/**
+ * The bug mark of a chart state, from the model states behind it as the checker found them (contract v2, point 4):
+ * "breaks" with the rules that every one of them breaks, when there is such a rule; otherwise "mayBreak" with the
+ * rules that some of them break.
+ */
+function bugMarks(members: number[], walked: Walk): Marked {
+  const count = new Map<string, number>();
+  for (const i of members)
+    for (const name of new Set(walked.states[i].breaks.map((r) => r.name))) count.set(name, (count.get(name) ?? 0) + 1);
+  const some = [...count.keys()].sort();
+  const every = some.filter((n) => count.get(n) === members.length);
+  if (every.length) return { marks: ["breaks"], breaks: every };
+  return { marks: some.length ? ["mayBreak"] : [], breaks: some };
 }
 
 const exampleOf = (members: number[], walked: Walk) => {
@@ -232,7 +237,7 @@ export function pageData({ result, chart, labels, walked, found, view }: PagePar
             region: regionName,
             group: groups.size === 1 && inner[0].group !== undefined ? String(inner[0].group) : null,
             start: inner.some((s) => s.start),
-            ...parentMarks(members, walked),
+            ...bugMarks(members, walked),
             modelStates: members.length,
             example: exampleOf(members, walked),
           };
@@ -241,10 +246,7 @@ export function pageData({ result, chart, labels, walked, found, view }: PagePar
         } else if (leaf) {
           const sid = id(leaf.path);
           for (const i of leaf.members) stateAt[r].set(i, sid);
-          let mark: Mark | undefined = leaf.breaks.length && !leaf.works ? "mayBreak" : undefined;
-          if (mark) for (const b of leaf.breaks) if (b.always) mark = "breaks";
-          const marks: Mark[] = [];
-          if (mark) marks.push(mark);
+          const { marks, breaks } = bugMarks(leaf.members, walked);
           if (leaf.lead) marks.push("bugPath");
           if (leaf.repeats) marks.push("repeats");
           states.push({
@@ -256,7 +258,7 @@ export function pageData({ result, chart, labels, walked, found, view }: PagePar
             group: leaf.group === undefined ? null : String(leaf.group),
             start: leaf.start,
             marks,
-            breaks: leaf.breaks.map((b) => b.rule.name),
+            breaks,
             modelStates: leaf.members.length,
             example: exampleOf(leaf.members, walked),
           });

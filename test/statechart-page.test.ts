@@ -583,3 +583,34 @@ describe("the model count", () => {
     expect(d.partial).toMatch(/stopped the drawing run with exit 12/);
   });
 });
+
+// Requirement (contract v2, point 4): with the mark "breaks" every model state behind the chart state breaks each
+// rule in breaks; with "mayBreak" some do. Here 0 -> 1 -> 2, with 1 breaking {A} and 2 breaking {A, B}, and the view
+// merging 1 and 2: A is broken in both, B only in one.
+describe("marks and breaks from the checker", () => {
+  const A: Rule = { kind: "invariant", name: "A" };
+  const B: Rule = { kind: "invariant", name: "B" };
+  const dataFor = (breaks: Rule[][], state: (x: number) => string) => {
+    const { result } = build(BASE);
+    for (const [i, b] of breaks.entries()) result.graph.states.get(String(i))!.breaks = b;
+    result.spec = { ...result.spec, invariants: ["A", "B"] };
+    result.rules = [A, B].map((rule) => ({ rule, outcome: breaks.some((b) => b.includes(rule)) ? "broken" : "holds", messages: undefined }));
+    const view = checkView({ state: (v: { x: number }) => state(v.x) }, inspect);
+    return pageData(compile(result, view).page!, { spec: "Gen.tla", config: "Gen.cfg", engine: "TLC" }).data;
+  };
+  test("a leaf whose model states all break A, and one breaks B, has the mark breaks for A alone", () => {
+    const d = dataFor([[], [A], [A, B]], (x) => (x ? "on" : "off"));
+    const on = d.states.find((s) => s.label === "on")!;
+    expect({ marks: on.marks.filter((m) => m === "breaks" || m === "mayBreak"), breaks: on.breaks }).toEqual({ marks: ["breaks"], breaks: ["A"] });
+  });
+  test("a leaf where only some model states break a rule has the mark mayBreak", () => {
+    const d = dataFor([[], [], [B]], (x) => (x ? "on" : "off"));
+    const on = d.states.find((s) => s.label === "on")!;
+    expect({ marks: on.marks.filter((m) => m === "breaks" || m === "mayBreak"), breaks: on.breaks }).toEqual({ marks: ["mayBreak"], breaks: ["B"] });
+  });
+  test("a parent over the same model states agrees", () => {
+    const d = dataFor([[], [A], [A, B]], (x) => (x ? (["P", "c" + x] as unknown as string) : "off"));
+    const p = d.states.find((s) => s.composite)!;
+    expect({ marks: p.marks, breaks: p.breaks }).toEqual({ marks: ["breaks"], breaks: ["A"] });
+  });
+});
