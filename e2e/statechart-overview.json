@@ -23,6 +23,10 @@
   "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const s = d.states.find((x) => x.id === 's1'); return location.hash === '#s1' && [...document.querySelectorAll('.map-svg:not(.ov-svg) [data-state=\"s1\"]')].some((n) => n.classList.contains('sel')) && document.getElementById('panel').textContent.includes(s.label); })()"
  ],
  [
+  "eval",
+  "window.sizeBeforeFullScreen = innerWidth + 'x' + innerHeight"
+ ],
+ [
   "press",
   "f"
  ],
@@ -45,12 +49,13 @@
   "!document.documentElement.classList.contains('fs-map') && (() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const s = d.states.find((x) => x.id === 's1'); return location.hash === '#s1' && [...document.querySelectorAll('.map-svg:not(.ov-svg) [data-state=\"s1\"]')].some((n) => n.classList.contains('sel')) && document.getElementById('panel').textContent.includes(s.label); })() && document.activeElement === document.querySelector('[data-k=\"fs\"]')"
  ],
  [
-  "focus",
-  "[data-k=\"play-0\"]"
+  "wait",
+  "--fn",
+  "innerWidth + 'x' + innerHeight === window.sizeBeforeFullScreen"
  ],
  [
-  "press",
-  "Enter"
+  "click",
+  "[data-k=\"play-0\"]"
  ],
  [
   "wait",
