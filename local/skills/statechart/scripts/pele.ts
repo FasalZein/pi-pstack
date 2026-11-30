@@ -28,9 +28,11 @@ export async function loadPele(): Promise<Pele> {
         encoding: "utf8",
         shell: process.platform === "win32",
       });
+      if ((r.error as NodeJS.ErrnoException | undefined)?.code === "ENOENT")
+        throw new Error(`npm install ${PELE} failed: npm is not on PATH. Install Node.js with npm, or put npm on PATH`);
       if (r.status !== 0)
         throw new Error(
-          `npm install ${PELE} failed (${r.error?.message ?? `exit ${r.status}`}): ${r.stderr.split("\n").find((l) => /ERR!/.test(l)) ?? r.stderr.trim().split("\n")[0] ?? ""}`,
+          `npm install ${PELE} failed (${r.error?.message ?? `exit ${r.status}`}): ${(r.stderr ?? "").split("\n").find((l) => /ERR!/.test(l)) ?? (r.stderr ?? "").trim().split("\n")[0] ?? ""}`,
         );
       try {
         fs.renameSync(stage, dir);

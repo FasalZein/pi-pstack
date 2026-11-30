@@ -10,12 +10,12 @@
  ],
  [
   "wait",
-  "700"
+  "1500"
  ],
  [
   "wait",
   "--fn",
-  "window.__pwned === undefined && document.querySelectorAll('svg script, svg image, svg a, svg foreignObject, svg img').length === 0 && ![...document.querySelectorAll('svg, svg *')].some((e) => [...e.attributes].some((a) => /^on/i.test(a.name) || /url\\(\\s*[\"']?(?!#)/i.test(a.value))) && ![...document.querySelectorAll('svg style')].some((s) => /@import|url\\(/i.test(s.textContent))"
+  "location.protocol === 'file:' && window.__pwned === undefined && [...document.querySelectorAll('.map-svg')].every((m) => [m, ...m.querySelectorAll('*')].every((e) => e.namespaceURI === 'http://www.w3.org/2000/svg' && ['svg', 'g', 'path', 'rect', 'circle', 'text', 'tspan'].includes(e.localName) && ![...e.attributes].some((a) => /^on/i.test(a.name) || /href|src/i.test(a.name) || (a.name !== 'aria-label' && /url|image|\\\\|@/i.test(a.value))))) && document.querySelectorAll('svg style, svg img, svg meta, svg image, svg a, svg foreignObject, svg script').length === 0"
  ],
  [
   "screenshot",

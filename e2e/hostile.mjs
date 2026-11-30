@@ -12,7 +12,14 @@ const evil =
   '<script>window.__pwned=2</script><image href="https://example.com/x.png" width="5" height="5"/>' +
   '<a href="javascript:window.__pwned=5"><text y="40">link</text></a>' +
   '<foreignObject width="5" height="5"><img xmlns="http://www.w3.org/1999/xhtml" src="https://example.com/y.png" onerror="window.__pwned=6"/></foreignObject>' +
-  '<style>@import url("https://example.com/z.css");</style><rect width="5" height="5" style="mask-image:url(https://example.com/m.png)" onclick="window.__pwned=4"/>';
+  '<style>@import url("https://example.com/z.css");</style><rect width="5" height="5" style="mask-image:url(https://example.com/m.png)" onclick="window.__pwned=4"/>' +
+  // Ways past a list of banned things: an XHTML img outside a foreignObject, image-set with no url(,
+  // a CSS escape that spells url(, and a meta refresh that takes the tab to another site.
+  '<img xmlns="http://www.w3.org/1999/xhtml" src="https://example.com/xhtml-img.png"/>' +
+  '<style>body{background-image:image-set("https://example.com/image-set.png" 1x)}</style>' +
+  '<style>html{border-image-source:\\75 rl(https://example.com/escaped-url.png)}</style>' +
+  '<rect width="5" height="5" style="background-image:image-set(&quot;https://example.com/attr-image-set.png&quot; 1x)"/>' +
+  '<meta xmlns="http://www.w3.org/1999/xhtml" http-equiv="refresh" content="1;url=https://example.com/refresh"/>';
 for (const k of ["tall", "wide"]) {
   const svg = data.maps[k].svg;
   const end = svg.lastIndexOf("</svg>");

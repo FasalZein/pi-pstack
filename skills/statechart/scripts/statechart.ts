@@ -169,7 +169,7 @@ try {
       if (flags.open) {
         const page = path.join(dest, "chart.html");
         if (fs.existsSync(page)) openPage(page);
-        else console.error("There is no chart.html to open, because there is no chart.");
+        else console.error(fs.existsSync(path.join(dest, "chart.mmd")) ? "There is no chart.html to open: the page could not be built. Open chart.mmd instead." : "There is no chart.html to open, because there is no chart.");
       }
       exitCode = verdict;
     } else exitCode = 2;

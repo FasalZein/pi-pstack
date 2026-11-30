@@ -1,0 +1,15 @@
+[
+ [
+  "open",
+  "PAGE_URL"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const checked = d.rules.filter((r) => r.outcome !== 'not checked').length; const t = document.querySelector('#v-h').parentElement.querySelector('.num').textContent; return d.rules.length > checked && t.startsWith(checked + ' rule') && t.includes(' checked'); })()"
+ ],
+ [
+  "screenshot",
+  "SHOT-verdict.png"
+ ]
+]

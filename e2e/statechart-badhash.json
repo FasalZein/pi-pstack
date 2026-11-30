@@ -1,0 +1,15 @@
+[
+ [
+  "open",
+  "PAGE_URL#%E0"
+ ],
+ [
+  "wait",
+  "--fn",
+  "document.querySelectorAll('.map-svg [data-state]').length > 0 && !!document.getElementById('panel')?.textContent"
+ ],
+ [
+  "screenshot",
+  "SHOT-loaded.png"
+ ]
+]

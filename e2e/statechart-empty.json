@@ -1,0 +1,24 @@
+[
+ [
+  "open",
+  "PAGE_URL"
+ ],
+ [
+  "wait",
+  "--fn",
+  "!!document.querySelector('[data-k=\"mode-explore\"]')"
+ ],
+ [
+  "click",
+  "[data-k=\"mode-explore\"]"
+ ],
+ [
+  "wait",
+  "--fn",
+  "document.getElementById('panel').textContent.length > 0 && document.querySelector('[data-k=\"mode-explore\"]').getAttribute('aria-pressed') === 'true'"
+ ],
+ [
+  "screenshot",
+  "SHOT-explore.png"
+ ]
+]

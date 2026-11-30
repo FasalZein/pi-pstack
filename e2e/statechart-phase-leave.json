@@ -1,0 +1,68 @@
+[
+ [
+  "open",
+  "PAGE_URL#phase/Running"
+ ],
+ [
+  "wait",
+  "--fn",
+  "location.hash === '#phase/Running' && document.getElementById('panel').textContent.includes('A phase') && !!document.querySelector('.phase[aria-pressed=\"true\"][data-k=\"ph-Running\"]')"
+ ],
+ [
+  "find",
+  "role",
+  "button",
+  "click",
+  "--name",
+  "Show all states"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const id = location.hash.slice(1) || (d.states.find((x) => x.start) || d.states[0]).id; const s = d.states.find((x) => x.id === id); const panel = document.getElementById('panel'); return !!s && panel.querySelector('h2')?.textContent === s.label && !panel.textContent.includes('A phase') && !document.querySelector('.phase[aria-pressed=\"true\"]') && !document.querySelector('.map-svg.filtering'); })()"
+ ],
+ [
+  "screenshot",
+  "SHOT-show-all.png"
+ ],
+ [
+  "eval",
+  "location.hash = 'phase/Running'"
+ ],
+ [
+  "wait",
+  "--fn",
+  "location.hash === '#phase/Running' && document.getElementById('panel').textContent.includes('A phase') && !!document.querySelector('.phase[aria-pressed=\"true\"][data-k=\"ph-Running\"]')"
+ ],
+ [
+  "eval",
+  "location.hash = ''"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const id = location.hash.slice(1) || (d.states.find((x) => x.start) || d.states[0]).id; const s = d.states.find((x) => x.id === id); const panel = document.getElementById('panel'); return !!s && panel.querySelector('h2')?.textContent === s.label && !panel.textContent.includes('A phase') && !document.querySelector('.phase[aria-pressed=\"true\"]') && !document.querySelector('.map-svg.filtering'); })()"
+ ],
+ [
+  "eval",
+  "location.hash = 'phase/Running'"
+ ],
+ [
+  "wait",
+  "--fn",
+  "location.hash === '#phase/Running' && document.getElementById('panel').textContent.includes('A phase') && !!document.querySelector('.phase[aria-pressed=\"true\"][data-k=\"ph-Running\"]')"
+ ],
+ [
+  "eval",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const s = d.states.find((x) => !x.composite && x.group !== 'Running'); location.hash = s.id; return s.id; })()"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const id = location.hash.slice(1) || (d.states.find((x) => x.start) || d.states[0]).id; const s = d.states.find((x) => x.id === id); const panel = document.getElementById('panel'); return !!s && panel.querySelector('h2')?.textContent === s.label && !panel.textContent.includes('A phase') && !document.querySelector('.phase[aria-pressed=\"true\"]') && !document.querySelector('.map-svg.filtering'); })()"
+ ],
+ [
+  "screenshot",
+  "SHOT-new-address.png"
+ ]
+]

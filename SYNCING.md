@@ -12,7 +12,7 @@ The pin is `upstream.commit` in `sync/manifest.json`. Current pin: `792440e8a560
   - A `copy` or `transform` entry may set `to`: the shipped path under `skills/` when it differs from the upstream path (for example `agents/comment-sicko.md` ships as `skills/no-comments/references/comment-sicko.md`).
   - `omit`: do not ship. `reason` says why.
   - Every entry has `blob`: the git blob id of the upstream file at the pin (`git rev-parse <pin>:pstack/<path>`).
-- `local/` holds files that this repository owns, with the vendor layout (`local/skills/<name>/...`). The import ships each one unchanged next to the upstream files. A local file can add a file but never replace an upstream one; change an upstream file with a `transform`. Today: the live chart page of `statechart` (`scripts/backends/page.ts`, `scripts/pele.ts`, `assets/chart.html` with its `assets/DESIGN.md`).
+- `local/` holds files that this repository owns, with the vendor layout (`local/skills/<name>/...`). The import ships each one unchanged next to the upstream files. A local file can add a file but never replace an upstream one, not even one that the manifest omits; change an upstream file with a `transform`. A symlink under `local/` is an error: put the file itself there. Today: the live chart page of `statechart` (`scripts/backends/page.ts`, `scripts/pele.ts`, `assets/chart.html` with its `assets/DESIGN.md`).
 - `skills/` is generated. Do not edit it by hand. A shipped file is executable (mode 755) when its vendored file is executable, otherwise 644; `--check` reports a different mode as drift.
 
 ## Commands
@@ -20,6 +20,7 @@ The pin is `upstream.commit` in `sync/manifest.json`. Current pin: `792440e8a560
 - `bun scripts/sync.ts` regenerates `skills/` from `vendor/pstack/` and the manifest.
 - `bun scripts/sync.ts --check` fails when `skills/` differs from a fresh import.
 - `bun test` runs the importer tests and the shipped-skill checks (`test/`).
+- `e2e/statechart-page.sh <screenshot-dir>` runs the browser flows of the live chart page in agent-browser (rule sentence, full screen, paths, phases, a chart of more than 40 states, grouped parents, a malformed address, a hostile drawing) and prints PASS. `bun run check` does not run them: run it after any change to the page (`local/skills/statechart/assets/chart.html`) or to the page data (`scripts/backends/page.ts` and what feeds it).
 
 ## What fails the import
 
@@ -30,7 +31,8 @@ The importer stops before it writes anything when:
 - an edit `find` occurs a different number of times than its `count`;
 - an edit `find` is the whole file (whole-file rewrites lost behavior in aaalexliu/pstack-pi `0a6f170`; use narrow anchors);
 - a `copy` or `transform` entry ships outside `skills/` (its `to`, or its upstream path without `to`);
-- two entries ship to the same path.
+- two entries ship to the same path;
+- a file under `local/` lies outside `local/skills/`, ships to the path of an upstream file (shipped or omitted), or is a symlink.
 
 There is no fuzzy matching. Edits apply in order, each to the output of the previous edit.
 

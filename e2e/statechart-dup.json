@@ -1,0 +1,42 @@
+[
+ [
+  "open",
+  "PAGE_URL"
+ ],
+ [
+  "wait",
+  "--fn",
+  "document.querySelectorAll('.rules [data-k^=\"play-\"]').length === 2"
+ ],
+ [
+  "click",
+  ".rules li:nth-child(2) [data-k^=\"play-\"]"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); return d.paths[1].ruleKind === 'property' && !!document.querySelector('[data-k=\"path-1\"][aria-pressed=\"true\"]') && location.hash === '#path/Low/property/0'; })()"
+ ],
+ [
+  "screenshot",
+  "SHOT-property.png"
+ ],
+ [
+  "click",
+  ".rules li:nth-child(1) [data-k^=\"play-\"]"
+ ],
+ [
+  "wait",
+  "--fn",
+  "!!document.querySelector('[data-k=\"path-0\"][aria-pressed=\"true\"]') && location.hash === '#path/Low/invariant/0'"
+ ],
+ [
+  "open",
+  "PAGE_URL#path/Low/property/0"
+ ],
+ [
+  "wait",
+  "--fn",
+  "!!document.querySelector('[data-k=\"path-1\"][aria-pressed=\"true\"]')"
+ ]
+]
