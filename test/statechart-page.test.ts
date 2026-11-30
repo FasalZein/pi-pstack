@@ -389,6 +389,41 @@ describe("a page that cannot be built leaves the report as it was", () => {
   });
 });
 
+// Requirement (contract: "With no chart ... neither file is written"): a run above the chart's budget of 500
+// states where every rule holds has no chart, so it writes neither chart.json nor chart.html.
+describe("no chart, no page", () => {
+  test("above the budget with every rule holding", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "statechart-nochart-"));
+    try {
+      writeFileSync(join(tmp, "Big.tla"), "---- MODULE Big ----\nEXTENDS Naturals\nVARIABLE n\nInit == n = 0\nNext == n' = (n + 1) % 600\nSpec == Init /\\ [][Next]_n\nSmall == n < 600\n====\n");
+      writeFileSync(join(tmp, "Big.cfg"), "SPECIFICATION Spec\nINVARIANT Small\n");
+      const { TLA2TOOLS: _jar, JAVA: _java, EVERYSTATE_BINARY: _binary, ...env } = process.env;
+      // An npm with no network: the run must not need Pele at all.
+      const r = await runCaught([join(tmp, "Big.tla"), "--out", join(tmp, "out")], { ...env, STATECHART_CACHE: join(tmp, "cache"), PATH: `${offline(tmp)}:${env.PATH}` });
+      expect({ status: r.status, stderr: r.stderr }).toEqual({ status: 0, stderr: "" });
+      expect(readFileSync(join(tmp, "out", "report.md"), "utf8")).toMatch(/600/);
+      expect(readdirSync(join(tmp, "out")).sort()).toEqual(["report.md", "tlc.out"]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
+
+// Requirement: the view's rules export gives a rule its sentence (rules[].says); a sentence that is not a string
+// is a view error; a sentence for a rule the checker does not know adds no rule to the page.
+describe("the view's rules export", () => {
+  const s = { n: 3, extra: [], broken: [false, true, false, false, false, false], shape: "flat", partial: false, pairs: false, names: ["a", "b", "c", "d", "e", "f"], parents: [0, 0, 0, 0, 0, 0], steps: ["go", "back"], grouped: false, lasso: false, rulesSay: false, title: undefined, ungroup: false } as Scenario;
+  test("a sentence that is not a string is a view error", () => {
+    expect(() => checkView({ state: () => "a", rules: { Inv: 3 } }, inspect)).toThrow(/The view's rules give "Inv" 3\. Give each rule one sentence\./);
+  });
+  test("a sentence for an unknown rule adds no rule", () => {
+    const { result } = build(s);
+    const view = checkView({ state: (v: { x: number }) => String(v.x), rules: { Inv: "It holds.", Nope: "No such rule." } }, inspect);
+    const data = pageData(compile(result, view).page!, { spec: "Gen.tla", config: "Gen.cfg", engine: "TLC" }).data;
+    expect(data.rules.map((r) => [r.name, r.says])).toEqual([["Inv", "It holds."]]);
+  });
+});
+
 // Requirement: the map is checked against the data. A start arrow inside a parent that Pele draws in another
 // parent's box (here, the box of a state that is no parent) gives no page.
 describe("a drawing whose mapping is wrong gives no page", () => {
