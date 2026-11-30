@@ -342,8 +342,9 @@ export function pageData({ result, chart, labels, walked, found, view }: PagePar
     steps,
     paths,
   };
-  // The edges of chart.mmd, in its order, with the page steps behind each.
-  const edges: { from: string | null; to: string; src: string[] }[] = [];
+  // The edges of chart.mmd, in its order, with the page steps behind each; a start edge (from null) also names the
+  // parent it is drawn in (null at the top).
+  const edges: { from: string | null; in: string | null; to: string; src: string[] }[] = [];
   for (const [r, region] of chart.regions.entries()) {
     const drawn = edgesTraced(region.states, traced[r]);
     same("the edges of chart.mmd and of the page", drawnEdges({ ...region, steps: traced[r] }), drawn.map(({ src: _, ...e }) => e));
@@ -351,7 +352,7 @@ export function pageData({ result, chart, labels, walked, found, view }: PagePar
     const emitted = new Set<TracedEdge>();
     const emit = (e: TracedEdge) => {
       emitted.add(e);
-      edges.push({ from: e.start ? null : idOf(e.from), to: idOf(e.to), src: e.src });
+      edges.push({ from: e.start ? null : idOf(e.from), in: e.start && e.from.length ? idOf(e.from) : null, to: idOf(e.to), src: e.src });
     };
     // Nested start edges come out inside their parent, after its children, as tree() writes them.
     const nested = (prefix: string[], below: ChartState[]) => {
@@ -406,12 +407,18 @@ export function pageMap(text: string, built: ReturnType<typeof pageData>, pele: 
   const covered = new Set<string>();
   for (const [i, e] of graph.edges.entries()) {
     const want = edges[i];
-    const startOk = want.from === null ? e.start.endsWith("_start") : e.start === want.from;
-    if (!startOk || e.end !== want.to) fail(`Pele's edge ${e.id} goes ${e.start} to ${e.end}, chart.mmd has ${want.from ?? "[*]"} to ${want.to}`);
+    // A start arrow begins at Pele's start node of the box it is in: <parent>_start inside a parent; at the top
+    // (root_start, or r<i>_start for a region), a start node of no state.
+    const parent = want.in;
+    const topStart = (start: string) => start.endsWith("_start") && !data.states.some((s) => start === `${s.id}_start`);
+    const startOk = want.from !== null ? e.start === want.from : parent === null ? topStart(e.start) : e.start === `${parent}_start`;
+    if (!startOk || e.end !== want.to)
+      fail(`Pele's edge ${e.id} goes ${e.start} to ${e.end}, chart.mmd has ${want.from ?? (parent ? `[*] in ${parent}` : "[*]")} to ${want.to}`);
     if (!dataIds.has(e.id)) fail(`Pele did not draw the edge ${e.id}`);
     if (want.from === null && !want.src.length) continue;
     // A start edge inside a parent leaves the parent's cluster.
-    const from = want.from ?? e.start.replace(/_start$/, "");
+    const from = want.from ?? parent;
+    if (from === null) fail(`the start arrow to ${want.to} carries steps but is in no parent`);
     for (const t of want.src) covered.add(t);
     out.push({ id: e.id, from, to: want.to, steps: want.src });
   }

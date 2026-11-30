@@ -360,6 +360,51 @@ describe("a page that cannot be built leaves the report as it was", () => {
   });
 });
 
+// Requirement: the map is checked against the data. A start arrow inside a parent that Pele draws in another
+// parent's box (here, the box of a state that is no parent) gives no page.
+describe("a drawing whose mapping is wrong gives no page", () => {
+  const s = { n: 3, extra: [], broken: [false, false, false, false, false, false], shape: "parents", names: ["a", "b", "c", "d", "e", "f"], parents: [0, 0, 0, 0, 0, 0], steps: ["go", "back"], grouped: false, lasso: false, rulesSay: false, title: undefined, ungroup: false } as Scenario;
+  const { result, view } = build(s);
+  const compiled = compile(result, view);
+  const mmd = `${mermaidLines(compiled.page!.chart).join("\n")}\n`;
+  const built = () => pageData(compiled.page!, { spec: "Gen.tla", config: "Gen.cfg", engine: "TLC" });
+  type G = { graph: { nodes: { id: string }[]; edges: { id: string; start: string; end: string }[] } };
+  const withGraph = (real: Pele, change: (g: G["graph"]) => void): Pele => ({
+    parse: (x) => {
+      const g = structuredClone(real.parse(x)) as unknown as G;
+      change(g.graph);
+      return g as unknown as ReturnType<Pele["parse"]>;
+    },
+    render: (x, o) => real.render(x, o),
+  });
+  test("the real drawing maps, with a start arrow inside a parent", async () => {
+    expect(mmd).toMatch(/^ {4}\[\*\] --> s\d+/m);
+    expect(contractErrors(withDrawings(mmd, built(), await lazyPele()))).toEqual([]);
+  });
+  test("a start arrow inside a parent drawn in the wrong box", async () => {
+    const real = await lazyPele();
+    const top = built().data.states.find((x) => x.parent === null && !x.composite)!.id;
+    const wrong = withGraph(real, (g) => {
+      const e = g.edges.find((x) => x.start.endsWith("_start") && x.start !== "root_start")!;
+      e.start = top + "_start";
+    });
+    expect(() => withDrawings(mmd, built(), wrong)).toThrow(/Pele's edge .* goes s\d+_start to s\d+, chart\.mmd has \[\*\] in s\d+ to s\d+/);
+  });
+  test("two edges swapped", async () => {
+    const real = await lazyPele();
+    const swapped = withGraph(real, (g) => {
+      const i = g.edges.findIndex((x, k) => k > 0 && (x.start !== g.edges[0].start || x.end !== g.edges[0].end));
+      [g.edges[0], g.edges[i]] = [g.edges[i], g.edges[0]];
+    });
+    expect(() => withDrawings(mmd, built(), swapped)).toThrow(/Pele's edge/);
+  });
+  test("a node dropped", async () => {
+    const real = await lazyPele();
+    const dropped = withGraph(real, (g) => void g.nodes.splice(g.nodes.findIndex((n) => /^s\d+$/.test(n.id)), 1));
+    expect(() => withDrawings(mmd, built(), dropped)).toThrow(/Pele did not draw the state/);
+  });
+});
+
 // Requirement: with no npm on PATH, the first run says that npm is missing (it once threw a TypeError).
 describe("Pele's install", () => {
   test("no npm on PATH names the missing npm", async () => {
