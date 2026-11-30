@@ -25,5 +25,10 @@
   "wait",
   "--fn",
   "location.hash === '#path/Small/2' && document.querySelectorAll('.map-svg .pele-edge.trail').length >= 2"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const s = d.states.find((x) => x.id === d.paths[0].steps[2].states[0]); const sum = [...document.getElementById('panel').querySelectorAll('summary')].map((x) => x.textContent).join(' | '); /* N-17: the values are an example of that state, not the values at this step */ return sum.includes('an example') && sum.includes(s.label) && !/at this step/.test(sum); })()"
  ]
 ]

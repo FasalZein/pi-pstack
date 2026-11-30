@@ -62,12 +62,6 @@ code,.mono{font-family:var(--mono);font-size:0.78rem}
 .chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .mark{display:inline-flex;align-items:center;gap:6px;font-size:0.8125rem;white-space:nowrap;color:var(--text)}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);box-shadow:var(--shadow)}
-.ref{display:inline-flex;align-items:center;gap:2px;max-width:100%;font-family:var(--mono);font-size:0.75rem;color:var(--faint);vertical-align:middle}
-.ref a{color:inherit;text-decoration:none;overflow-wrap:anywhere}
-@media (hover:hover){.ref a:hover{color:var(--accent);text-decoration:underline}}
-.loc{display:inline;font-family:var(--mono);font-size:0.75rem;line-height:1.7;background:var(--sunken);border:1px solid var(--line);border-radius:5px;padding:1px 6px;cursor:copy;color:var(--muted);overflow-wrap:anywhere;text-align:start}
-@media (hover:hover){.loc:hover{color:var(--text);border-color:var(--line-strong)}}
-.locs{display:inline-flex;flex-wrap:wrap;gap:4px;vertical-align:baseline}
 .sum{cursor:pointer;padding-block:6px;color:var(--muted)}
 
 /* page */
@@ -615,9 +609,10 @@ function moveList(list, dir, s) {
   return h("ul", { class: "moves" }, list.map((t) => h("li", null, h("button", { type: "button", class: "mv", "data-k": dir + "-" + t.id, onclick: () => pickStep(t.id) },
     h("span", null, t.label), h("span", { class: "to" }, icon(dir === "out" ? "arrow-right" : "arrow-left", 14), where(ST.get(dir === "out" ? t.to : t.from)))))));
 }
-function forAgent(s) {
+// example: on a path, the values are one model state behind the chart state (the first in the checker's order), not the values at that step.
+function forAgent(s, example) {
   const ex = Object.entries(s.example || {});
-  return h("details", null, h("summary", { class: "sum small" }, "For an agent: model values"),
+  return h("details", null, h("summary", { class: "sum small" }, example ? "For an agent: an example of the model values behind " + where(s) : "For an agent: model values"),
     ex.length ? h("dl", { class: "example", style: "margin-top:8px" }, ex.map(([k, v]) => [h("dt", null, k), h("dd", null, v)])) : h("p", { class: "small muted" }, "The data holds no example for this state."),
     ex.length ? h("div", { style: "margin-top:8px" }, h("button", { type: "button", class: "btn", onclick: () => copy(refState(s) + " " + JSON.stringify(s.example)) }, icon("copy", 15), "Copy state and values")) : null);
 }
@@ -677,7 +672,7 @@ function playPanel() {
           last && p.kind === "to a break" ? h("span", { class: "small", style: "color:var(--red)" }, "Here the rule breaks.") : null));
     })),
     h("p", { class: "small muted" }, "Keys: ← and → step through the path."),
-    cur ? forAgent(ST.get(statesOf(cur)[0])) : null];
+    cur ? forAgent(ST.get(statesOf(cur)[0]), true) : null];
 }
 function stepTo(i) { const p = curPath(); set({ at: Math.max(0, Math.min(p.steps.length - 1, i)) }, { camera: true }); }
 document.addEventListener("keydown", (e) => {
