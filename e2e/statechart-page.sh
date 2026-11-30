@@ -3,7 +3,9 @@
 # key presses: the rule's sentence, a click on a state, f and Esc for full screen with the same state selected,
 # a path played forward and back with the state of every region lit, the overview by phase, a chart of more than
 # 40 states that opens folded, phase counts on a chart with grouped parents, a malformed address that still opens the page, a hostile drawing that runs nothing and fetches nothing; no console error, no page error and no request besides the page.
-# Usage: e2e/statechart-page.sh SCREENSHOT-DIR
+# Also: a move that changes two regions lights both arrows, two rules with one name play their own paths, and a run
+# that stays in its last state for ever marks that state.
+# Usage: e2e/statechart-page.sh SCREENSHOT-DIR   (FLOWS="name ..." runs only those flows, for debugging one)
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 shots=$1
@@ -14,6 +16,7 @@ trap 'agent-browser --session "$session" close >/dev/null 2>&1 || true; rm -rf "
 mkdir -p "$shots"
 chart() { "$repo/skills/statechart/scripts/statechart" "$@" >/dev/null || [ $? -eq 1 ]; }
 flow() { # flow NAME CHART-DIR
+  if [ -n "${FLOWS:-}" ] && [[ " $FLOWS " != *" $1 "* ]]; then return 0; fi
   echo "== $1"
   # A fresh browser for each page, so that no full-screen state or log carries over.
   [ -z "$session" ] || agent-browser --session "$session" close >/dev/null 2>&1 || true
@@ -46,4 +49,13 @@ flow statechart-large "$out/large"
 # Phases with grouped parents: the phase buttons, the phase panel and the fold count states as the overview does.
 chart "$repo/e2e/JobQueue.tla" --view "$repo/e2e/jobqueue-parents.mjs" --out "$out/parents"
 flow statechart-parents "$out/parents"
+chart "$repo/e2e/Sync.tla" --view "$repo/e2e/sync-view.mjs" --out "$out/sync"
+flow statechart-sync "$out/sync"
+chart "$repo/e2e/Dup.tla" --out "$out/dup"
+flow statechart-dup "$out/dup"
+chart "$corpus/HiddenClock/HiddenClock.tla" --out "$out/stutter"
+flow statechart-stutter "$out/stutter"
+# Login draws parents: a step split by a parent entry, and a parent's own arrows.
+chart "$corpus/Login/Login.tla" --view "$corpus/Login/view.mjs" --out "$out/login"
+flow statechart-login "$out/login"
 echo PASS

@@ -1,0 +1,29 @@
+[
+ [
+  "open",
+  "PAGE_URL#path/Small/1"
+ ],
+ [
+  "wait",
+  "--fn",
+  "document.querySelectorAll('.map-svg [data-state].lit').length === 2"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const m = innerWidth >= 1000 && innerHeight >= 700 ? null : d.maps.wide; const step = d.paths[0].steps[1]; if (step.steps.length !== 2) return false; const lit = new Set([...document.querySelectorAll('.map-svg .pele-edge.trail')].map((n) => n.dataset.edge)); const want = (maps) => maps.some((map) => { const ids = map.edges.filter((e) => e.steps.some((t) => step.steps.includes(t))).map((e) => e.id).sort(); return JSON.stringify(ids) === JSON.stringify([...lit].sort()); }); return lit.size >= 2 && want([d.maps.tall, d.maps.wide]); })()"
+ ],
+ [
+  "screenshot",
+  "SHOT-both-regions.png"
+ ],
+ [
+  "press",
+  "ArrowRight"
+ ],
+ [
+  "wait",
+  "--fn",
+  "location.hash === '#path/Small/2' && document.querySelectorAll('.map-svg .pele-edge.trail').length >= 2"
+ ]
+]

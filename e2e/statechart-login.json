@@ -1,0 +1,24 @@
+[
+ [
+  "open",
+  "PAGE_URL"
+ ],
+ [
+  "wait",
+  "--fn",
+  "document.querySelectorAll('.map-svg [data-state]').length > 0"
+ ],
+ [
+  "eval",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const m = document.querySelector('.map-svg').getAttribute('aria-label'); const both = [d.maps.tall, d.maps.wide]; const t = d.steps.find((s) => both.every((map) => map.edges.filter((e) => e.steps.includes(s.id)).length > 1)); if (!t) throw new Error('no split step'); location.hash = t.id; return t.id; })()"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const t = location.hash.slice(1); const lit = new Set([...document.querySelectorAll('.map-svg .pele-edge.chosen')].map((n) => n.dataset.edge)); return [d.maps.tall, d.maps.wide].some((map) => { const ids = map.edges.filter((e) => e.steps.includes(t)).map((e) => e.id).sort(); return ids.length > 1 && JSON.stringify(ids) === JSON.stringify([...lit].sort()); }); })()"
+ ],
+ [
+  "screenshot",
+  "SHOT-split-step.png"
+ ]
+]
