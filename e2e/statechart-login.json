@@ -1,0 +1,37 @@
+[
+ [
+  "open",
+  "PAGE_URL"
+ ],
+ [
+  "wait",
+  "--fn",
+  "document.querySelectorAll('.map-svg [data-state]').length > 0"
+ ],
+ [
+  "eval",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const m = document.querySelector('.map-svg').getAttribute('aria-label'); const both = [d.maps.tall, d.maps.wide]; const t = d.steps.find((s) => both.every((map) => map.edges.filter((e) => e.steps.includes(s.id)).length > 1)); if (!t) throw new Error('no split step'); location.hash = t.id; return t.id; })()"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const t = location.hash.slice(1); const lit = new Set([...document.querySelectorAll('.map-svg .pele-edge.chosen')].map((n) => n.dataset.edge)); return [d.maps.tall, d.maps.wide].some((map) => { const ids = map.edges.filter((e) => e.steps.includes(t)).map((e) => e.id).sort(); return ids.length > 1 && JSON.stringify(ids) === JSON.stringify([...lit].sort()); }); })()"
+ ],
+ [
+  "screenshot",
+  "SHOT-split-step.png"
+ ],
+ [
+  "eval",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const p = d.states.find((s) => s.composite && !s.start); if (!p) throw new Error('no parent that is not a start'); location.hash = p.id; return p.id; })()"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const p = d.states.find((s) => s.id === location.hash.slice(1)); const inside = (id) => { for (let s = d.states.find((x) => x.id === id); s; s = d.states.find((x) => x.id === s.parent)) if (s.id === p.id) return true; return false; }; const outs = d.steps.filter((t) => inside(t.from) && !inside(t.to)).map((t) => t.id).sort(); const ins = d.steps.filter((t) => !inside(t.from) && inside(t.to)).map((t) => t.id).sort(); const panel = document.getElementById('panel'); const got = (dir) => [...panel.querySelectorAll('[data-k^=\"' + dir + '-\"]')].map((b) => b.dataset.k.slice(dir.length + 1)).sort(); return outs.length > 0 && ins.length > 0 && JSON.stringify(got('out')) === JSON.stringify(outs) && JSON.stringify(got('in')) === JSON.stringify(ins) && !panel.textContent.includes('where the system starts'); })()"
+ ],
+ [
+  "screenshot",
+  "SHOT-parent-panel.png"
+ ]
+]

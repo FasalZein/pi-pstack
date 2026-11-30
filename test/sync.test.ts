@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, copyFileSync, mkdtempSync, mkdirSync, readFileSync, statSync, writeFileSync, existsSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdtempSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -385,6 +385,48 @@ describe("runSync local files", () => {
     expect(() => runSync({ vendorDir: fx.vendorDir, localDir, outDir: fx.outDir, mode: "write", manifest: m })).toThrow(
       /local\/skills\/a\/SKILL\.md: skills\/a\/SKILL\.md already ships from skills\/a\/SKILL\.md/,
     );
+  });
+
+  // Requirement: an upstream file the manifest omits on purpose is not shipped from local/ in its place.
+  test("refuses a local file at the path of an omitted upstream file", () => {
+    const a = "a\n";
+    const fx = fixture({ "skills/a/SKILL.md": a, "skills/a/old.md": "old\n" });
+    const localDir = localFixture(fx, { "skills/a/old.md": "mine\n" });
+    const m = manifest({
+      "skills/a/SKILL.md": { action: "copy", blob: blob(a) },
+      "skills/a/old.md": { action: "omit", blob: blob("old\n"), reason: "not wanted" },
+    });
+    expect(() => runSync({ vendorDir: fx.vendorDir, localDir, outDir: fx.outDir, mode: "write", manifest: m })).toThrow(
+      /local\/skills\/a\/old\.md: skills\/a\/old\.md is an upstream file that the manifest omits/,
+    );
+    expect(existsSync(fx.outDir)).toBe(false);
+  });
+
+  // Requirement: a symlink under local/ is an error, not a file skipped without a word.
+  test("refuses a symlink under local/", () => {
+    const a = "a\n";
+    const fx = fixture({ "skills/a/SKILL.md": a });
+    const localDir = localFixture(fx, { "skills/a/assets/page.html": "<p>local</p>\n" });
+    symlinkSync("page.html", join(localDir, "skills/a/assets/link.html"));
+    const m = manifest({ "skills/a/SKILL.md": { action: "copy", blob: blob(a) } });
+    expect(() => runSync({ vendorDir: fx.vendorDir, localDir, outDir: fx.outDir, mode: "write", manifest: m })).toThrow(
+      /local\/skills\/a\/assets\/link\.html: a symlink cannot ship; put the file itself under local\//,
+    );
+    expect(existsSync(fx.outDir)).toBe(false);
+  });
+
+  // Requirement (A-12): a local entry whose name holds a backslash is refused before anything is read or written; on
+  // POSIX it is one legal file name that the old listing rewrote into a path of other folders.
+  test("refuses a local file name with a backslash before writing", () => {
+    const a = "a\n";
+    const fx = fixture({ "skills/a/SKILL.md": a });
+    const localDir = localFixture(fx, { "skills/a/assets/page.html": "<p>local</p>\n" });
+    writeFileSync(join(localDir, "skills\\a\\assets\\other.html"), "elsewhere\n");
+    const m = manifest({ "skills/a/SKILL.md": { action: "copy", blob: blob(a) } });
+    expect(() => runSync({ vendorDir: fx.vendorDir, localDir, outDir: fx.outDir, mode: "write", manifest: m })).toThrow(
+      /local\/skills\\a\\assets\\other\.html: a local file name cannot hold a backslash/,
+    );
+    expect(existsSync(fx.outDir)).toBe(false);
   });
 
   test("refuses a local file outside skills/", () => {

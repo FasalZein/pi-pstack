@@ -1,0 +1,20 @@
+[
+ [
+  "open",
+  "PAGE_URL#path/EndsAtZero/1"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const p = d.paths.find((x) => x.rule === 'EndsAtZero'); return p && p.loopsTo === p.steps.length - 1 && document.querySelectorAll('.map-svg [data-state].lit').length > 0; })()"
+ ],
+ [
+  "wait",
+  "--fn",
+  "document.querySelectorAll('.map-svg .pele-edge.loop').length === 0 && document.querySelectorAll('.map-svg [data-state].lit.loop').length === 1"
+ ],
+ [
+  "screenshot",
+  "SHOT-stays.png"
+ ]
+]

@@ -39,10 +39,16 @@ export type PageState = {
   example: { [variable: string]: string };
 };
 export type PageStep = { id: string; from: string; to: string; label: string; action: string };
-/** states: one id for each region, in the order of the regions (one id in a chart with no regions). */
-export type PathStep = { label: string | null; states: string[]; step: string | null };
+/**
+ * states: one id for each region, in the order of the regions (one id in a chart with no regions).
+ * steps: every page step the move takes, one for each region that changes, in the order of the regions ([] on the
+ * start and on a move that stays inside every label). step: the first of steps, or null.
+ */
+export type PathStep = { label: string | null; states: string[]; step: string | null; steps: string[] };
 export type PagePath = {
   rule: string;
+  /** The kind of the rule: two rules with one name (an invariant and a property) have two paths. */
+  ruleKind: "invariant" | "deadlock" | "property";
   kind: "to a break" | "repeats forever";
   steps: PathStep[];
   loopsTo: number | null;
@@ -76,10 +82,12 @@ export type PageParts = { result: CheckResult; chart: Chart; labels: Labels; wal
 export type Files = { spec: string; config: string; engine: string };
 /** The part of Pele that the page uses: https://pele.run/api */
 export type Pele = {
-  parse(text: string): { graph: { nodes: { id: string }[]; edges: { id: string; start: string; end: string }[] } };
+  parse(text: string, options?: { limit?: number; maxEdges?: number }): { graph: { nodes: { id: string }[]; edges: { id: string; start: string; end: string }[] } };
   render(text: string, options: object): { svg: string };
 };
 export const PELE_OPTIONS = { limit: 1_000_000, outputLimit: 8_000_000, maxEdges: 10_000 };
+/** The options of parse: the limits of PELE_OPTIONS that parse takes (references/render.md). */
+const PARSE_OPTIONS = { limit: PELE_OPTIONS.limit, maxEdges: PELE_OPTIONS.maxEdges };
 
 const fail = (what: string): never => {
   throw new Error(`The chart page cannot be built: ${what}`);
@@ -175,14 +183,19 @@ const same = (what: string, a: unknown, b: unknown) => {
 };
 
 type Marked = { marks: Mark[]; breaks: string[] };
-/** The marks of a parent: from the model states behind it, as the checker found them. */
-function parentMarks(members: number[], walked: Walk): Marked {
-  const broken = new Set<string>();
-  let all = true;
-  for (const i of members) for (const r of walked.states[i].breaks) broken.add(r.name);
-  for (const i of members) all &&= [...broken].every((n) => walked.states[i].breaks.some((r) => r.name === n));
-  const breaks = [...broken].sort();
-  return { marks: breaks.length ? [all ? "breaks" : "mayBreak"] : [], breaks };
+/**
+ * The bug mark of a chart state, from the model states behind it as the checker found them (contract v2, point 4):
+ * "breaks" with the rules that every one of them breaks, when there is such a rule; otherwise "mayBreak" with the
+ * rules that some of them break.
+ */
+function bugMarks(members: number[], walked: Walk): Marked {
+  const count = new Map<string, number>();
+  for (const i of members)
+    for (const name of new Set(walked.states[i].breaks.map((r) => r.name))) count.set(name, (count.get(name) ?? 0) + 1);
+  const some = [...count.keys()].sort();
+  const every = some.filter((n) => count.get(n) === members.length);
+  if (every.length) return { marks: ["breaks"], breaks: every };
+  return { marks: some.length ? ["mayBreak"] : [], breaks: some };
 }
 
 const exampleOf = (members: number[], walked: Walk) => {
@@ -230,7 +243,7 @@ export function pageData({ result, chart, labels, walked, found, view }: PagePar
             region: regionName,
             group: groups.size === 1 && inner[0].group !== undefined ? String(inner[0].group) : null,
             start: inner.some((s) => s.start),
-            ...parentMarks(members, walked),
+            ...bugMarks(members, walked),
             modelStates: members.length,
             example: exampleOf(members, walked),
           };
@@ -239,10 +252,7 @@ export function pageData({ result, chart, labels, walked, found, view }: PagePar
         } else if (leaf) {
           const sid = id(leaf.path);
           for (const i of leaf.members) stateAt[r].set(i, sid);
-          let mark: Mark | undefined = leaf.breaks.length && !leaf.works ? "mayBreak" : undefined;
-          if (mark) for (const b of leaf.breaks) if (b.always) mark = "breaks";
-          const marks: Mark[] = [];
-          if (mark) marks.push(mark);
+          const { marks, breaks } = bugMarks(leaf.members, walked);
           if (leaf.lead) marks.push("bugPath");
           if (leaf.repeats) marks.push("repeats");
           states.push({
@@ -254,7 +264,7 @@ export function pageData({ result, chart, labels, walked, found, view }: PagePar
             group: leaf.group === undefined ? null : String(leaf.group),
             start: leaf.start,
             marks,
-            breaks: leaf.breaks.map((b) => b.rule.name),
+            breaks,
             modelStates: leaf.members.length,
             example: exampleOf(leaf.members, walked),
           });
@@ -305,32 +315,46 @@ export function pageData({ result, chart, labels, walked, found, view }: PagePar
   const statesOf = (i: number) => stateAt.map((at) => must(at, i));
   const paths: PagePath[] = [];
   for (const b of found) {
-    const out: PathStep[] = [{ label: null, states: statesOf(must(walked.index, b.start)), step: null }];
+    const out: PathStep[] = [{ label: null, states: statesOf(must(walked.index, b.start)), step: null, steps: [] }];
     for (const p of b.path) {
       const j = must(labels.pathStepIndex, p.step);
-      let step: string | null = null;
-      for (let r = 0; r < R && step === null; r++) step = stepOf[r].get(j) ?? null;
-      out.push({ label: labels.drawnLabels[j], states: statesOf(must(walked.index, p.state)), step });
+      const taken: string[] = [];
+      for (let r = 0; r < R; r++) {
+        const t = stepOf[r].get(j);
+        if (t !== undefined) taken.push(t);
+      }
+      out.push({ label: labels.drawnLabels[j], states: statesOf(must(walked.index, p.state)), step: taken[0] ?? null, steps: taken });
     }
     paths.push({
       rule: b.rule.name,
+      ruleKind: b.rule.kind,
       kind: b.loop === undefined ? "to a break" : "repeats forever",
       steps: out,
       loopsTo: b.loop ?? null,
     });
   }
   const says = view.rules ?? {};
+  // The count of the checked graph, as report.md gives it. Over the budget, TLC's count when it counted every state;
+  // when it stopped before that, the count is unknown and modelStates is the least it can be: the budget plus one.
+  const st = result.states;
+  const counted = st.complete && !st.cut && st.distinct > CHART_STATES;
+  let drawnModel = 0;
+  for (const s of result.graph.states.values()) if (!s.past && !s.excluded) drawnModel++;
+  const modelStates = result.paths === undefined ? drawnModel : counted ? st.distinct : CHART_STATES + 1;
+  const partial =
+    result.paths !== undefined
+      ? `TLC reached ${counted ? `${st.distinct} states, more than` : "more states than"} the chart's budget of ${CHART_STATES}, so the chart shows only the paths to the rules that break.`
+      : result.drawing
+        ? `TLC stopped the drawing run with exit ${result.drawing.status}, so the chart shows only the states that it reached before it stopped.`
+        : null;
   const data: Omit<PageData, "maps" | "overview"> = {
     schema: SCHEMA,
     title: chart.title ?? result.spec.module,
     spec: files.spec,
     config: files.config,
     engine: files.engine,
-    counts: { modelStates: result.states.distinct, chartStates: states.filter((s) => !s.composite).length },
-    partial:
-      result.paths === undefined
-        ? null
-        : `TLC reached ${result.states.distinct} states, more than the chart's budget of ${CHART_STATES}, so the chart shows only the paths to the rules that break.`,
+    counts: { modelStates, chartStates: states.filter((s) => !s.composite).length },
+    partial,
     rules: [...result.rules, ...result.properties].map(({ rule, outcome }) => ({
       name: rule.name,
       kind: rule.kind,
@@ -342,8 +366,9 @@ export function pageData({ result, chart, labels, walked, found, view }: PagePar
     steps,
     paths,
   };
-  // The edges of chart.mmd, in its order, with the page steps behind each.
-  const edges: { from: string | null; to: string; src: string[] }[] = [];
+  // The edges of chart.mmd, in its order, with the page steps behind each; a start edge (from null) also names the
+  // parent it is drawn in (null at the top).
+  const edges: { from: string | null; in: string | null; to: string; src: string[] }[] = [];
   for (const [r, region] of chart.regions.entries()) {
     const drawn = edgesTraced(region.states, traced[r]);
     same("the edges of chart.mmd and of the page", drawnEdges({ ...region, steps: traced[r] }), drawn.map(({ src: _, ...e }) => e));
@@ -351,7 +376,7 @@ export function pageData({ result, chart, labels, walked, found, view }: PagePar
     const emitted = new Set<TracedEdge>();
     const emit = (e: TracedEdge) => {
       emitted.add(e);
-      edges.push({ from: e.start ? null : idOf(e.from), to: idOf(e.to), src: e.src });
+      edges.push({ from: e.start ? null : idOf(e.from), in: e.start && e.from.length ? idOf(e.from) : null, to: idOf(e.to), src: e.src });
     };
     // Nested start edges come out inside their parent, after its children, as tree() writes them.
     const nested = (prefix: string[], below: ChartState[]) => {
@@ -386,19 +411,48 @@ export function drawings(mmd: string) {
   return { tall: plain.replace(DIRECTION, "$1"), wide: plain.replace(DIRECTION, "$1  direction LR\n") };
 }
 
-const svgIds = (svg: string) => new Set([...svg.matchAll(/data-id="([^"]*)"/g)].map((m) => m[1]));
+type Graph = ReturnType<Pele["parse"]>["graph"];
+/** The groups of a drawing that the page addresses, by data-id: node or cluster groups, and edge groups. */
+function roles(svg: string) {
+  const nodes = new Map<string, number>();
+  const edges = new Map<string, number>();
+  for (const [tag] of svg.matchAll(/<g\b[^>]*>/g)) {
+    const id = /\sdata-id="([^"]*)"/.exec(tag)?.[1];
+    if (id === undefined) continue;
+    const cls = (/\sclass="([^"]*)"/.exec(tag)?.[1] ?? "").split(/\s+/);
+    if (cls.includes("pele-node") || cls.includes("pele-cluster")) nodes.set(id, (nodes.get(id) ?? 0) + 1);
+    if (cls.includes("pele-edge")) edges.set(id, (edges.get(id) ?? 0) + 1);
+  }
+  return { nodes, edges };
+}
+/**
+ * Both directions: each mapped node and each of Pele's edges is exactly one group of its role in the SVG, and each
+ * such group is a mapped node, one of Pele's edges, or a node of Pele's own (a start node, a region box) that is
+ * named like no state.
+ */
+function checkRoles(what: string, svg: string, graph: Graph, mapped: Iterable<string>) {
+  const { nodes, edges } = roles(svg);
+  const want = new Set(mapped);
+  for (const id of want) if (nodes.get(id) !== 1) fail(`Pele did not draw ${id} once as a node of the ${what}: ${nodes.get(id) ?? 0} node groups`);
+  const graphNodes = new Set(graph.nodes.map((n) => n.id));
+  for (const [id, n] of nodes)
+    if (!want.has(id) && (n !== 1 || !graphNodes.has(id) || /^s\d+$/.test(id))) fail(`Pele drew a node ${id} in the ${what} that the data does not have`);
+  const graphEdges = new Set(graph.edges.map((e) => e.id));
+  for (const id of graphEdges) if (edges.get(id) !== 1) fail(`Pele did not draw the edge ${id} once in the ${what}: ${edges.get(id) ?? 0} edge groups`);
+  for (const id of edges.keys()) if (!graphEdges.has(id)) fail(`Pele drew an edge ${id} in the ${what} that its graph does not have`);
+}
 
 /** The map from Pele's drawing of one text to the data, checked against the data-ids of the SVG. A mismatch throws. */
 export function pageMap(text: string, built: ReturnType<typeof pageData>, pele: Pele): PageMap {
   const { data, edges } = built;
   same("the edges of chart.mmd and of the page", mmdEdges(text), edges.map((e) => [e.from, e.to]));
-  const { graph } = pele.parse(text);
+  const { graph } = pele.parse(text, PARSE_OPTIONS);
   const svg = pele.render(text, PELE_OPTIONS).svg;
-  const dataIds = svgIds(svg);
+  checkRoles("drawing", svg, graph, data.states.map((s) => s.id));
   const nodeIds = new Set(graph.nodes.map((n) => n.id));
   const nodes: { [dataId: string]: string } = {};
   for (const s of data.states) {
-    if (!nodeIds.has(s.id) || !dataIds.has(s.id)) fail(`Pele did not draw the state ${JSON.stringify(s.label)} as ${s.id}`);
+    if (!nodeIds.has(s.id)) fail(`Pele did not draw the state ${JSON.stringify(s.label)} as ${s.id}`);
     nodes[s.id] = s.id;
   }
   if (graph.edges.length !== edges.length) fail(`Pele drew ${graph.edges.length} edges, chart.mmd has ${edges.length}`);
@@ -406,12 +460,17 @@ export function pageMap(text: string, built: ReturnType<typeof pageData>, pele: 
   const covered = new Set<string>();
   for (const [i, e] of graph.edges.entries()) {
     const want = edges[i];
-    const startOk = want.from === null ? e.start.endsWith("_start") : e.start === want.from;
-    if (!startOk || e.end !== want.to) fail(`Pele's edge ${e.id} goes ${e.start} to ${e.end}, chart.mmd has ${want.from ?? "[*]"} to ${want.to}`);
-    if (!dataIds.has(e.id)) fail(`Pele did not draw the edge ${e.id}`);
+    // A start arrow begins at Pele's start node of the box it is in: <parent>_start inside a parent; at the top
+    // (root_start, or r<i>_start for a region), a start node of no state.
+    const parent = want.in;
+    const topStart = (start: string) => start.endsWith("_start") && !data.states.some((s) => start === `${s.id}_start`);
+    const startOk = want.from !== null ? e.start === want.from : parent === null ? topStart(e.start) : e.start === `${parent}_start`;
+    if (!startOk || e.end !== want.to)
+      fail(`Pele's edge ${e.id} goes ${e.start} to ${e.end}, chart.mmd has ${want.from ?? (parent ? `[*] in ${parent}` : "[*]")} to ${want.to}`);
     if (want.from === null && !want.src.length) continue;
     // A start edge inside a parent leaves the parent's cluster.
-    const from = want.from ?? e.start.replace(/_start$/, "");
+    const from = want.from ?? parent;
+    if (from === null) fail(`the start arrow to ${want.to} carries steps but is in no parent`);
     for (const t of want.src) covered.add(t);
     out.push({ id: e.id, from, to: want.to, steps: want.src });
   }
@@ -470,18 +529,18 @@ export function overviewText(data: Omit<PageData, "maps" | "overview">) {
 export function overviewMap(data: Omit<PageData, "maps" | "overview">, pele: Pele): Overview | null {
   const o = overviewText(data);
   if (!o) return null;
-  const { graph } = pele.parse(o.text);
+  const { graph } = pele.parse(o.text, PARSE_OPTIONS);
   const svg = pele.render(o.text, PELE_OPTIONS).svg;
-  const dataIds = svgIds(svg);
+  checkRoles("overview", svg, graph, o.nameOf.keys());
   const nodes: { [dataId: string]: string } = {};
   for (const [id, name] of o.nameOf) {
-    if (!graph.nodes.some((n) => n.id === id) || !dataIds.has(id)) fail(`Pele did not draw the overview box ${id}`);
+    if (!graph.nodes.some((n) => n.id === id)) fail(`Pele did not draw the overview box ${id}`);
     nodes[id] = name;
   }
   if (graph.edges.length !== o.crossings.length) fail(`Pele drew ${graph.edges.length} overview arrows, the overview has ${o.crossings.length}`);
   const edges = graph.edges.map((e, i) => {
     const c = o.crossings[i];
-    if (e.start !== c.from || e.end !== c.to || !dataIds.has(e.id)) fail(`Pele's overview arrow ${e.id} goes ${e.start} to ${e.end}, the overview has ${c.from} to ${c.to}`);
+    if (e.start !== c.from || e.end !== c.to) fail(`Pele's overview arrow ${e.id} goes ${e.start} to ${e.end}, the overview has ${c.from} to ${c.to}`);
     return { id: e.id, from: must(o.nameOf, c.from), to: must(o.nameOf, c.to), steps: c.steps };
   });
   return { svg, nodes, edges, ungrouped: o.ungrouped };
@@ -493,7 +552,8 @@ export function fillTemplate(template: string, data: PageData) {
   const parts = template.split(SLOT);
   if (parts.length !== 2) fail(`the template must hold ${SLOT} once, it holds it ${parts.length - 1} times`);
   const json = JSON.stringify(data).replaceAll("<", "\\u003c");
-  return parts[0] + SLOT.replace("></", `>${json}</`) + parts[1];
+  // Plain concatenation: as a String.replace replacement, $& or $` in the data would be patterns.
+  return parts[0] + SLOT.slice(0, -"</script>".length) + json + "</script>" + parts[1];
 }
 
 export const TEMPLATE = path.join(import.meta.dirname, "..", "..", "assets", "chart.html");
@@ -538,15 +598,20 @@ export async function writePage(
     console.error(line);
     return line;
   }
-  let page;
+  // Writing is part of the page: a failed write removes the page files that this attempt created.
+  const created: string[] = [];
   try {
-    page = buildPage(dir, parts, names, pele);
+    const page = buildPage(dir, parts, names, pele);
+    for (const [name, text] of [["chart.json", `${JSON.stringify(page.data, null, 2)}\n`], ["chart.html", page.html]]) {
+      const file = path.join(dir, name);
+      fs.writeFileSync(file, text, { flag: "wx" });
+      created.push(file);
+    }
   } catch (error) {
+    for (const file of created) fs.rmSync(file, { force: true });
     const line = `No chart.html or chart.json: ${firstLine(error)}. Show the user chart.mmd instead; report.md and chart.mmd are written.`;
     console.error(line);
     return line;
   }
-  fs.writeFileSync(path.join(dir, "chart.json"), `${JSON.stringify(page.data, null, 2)}\n`, { flag: "wx" });
-  fs.writeFileSync(path.join(dir, "chart.html"), page.html, { flag: "wx" });
   return undefined;
 }
