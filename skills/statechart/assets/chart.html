@@ -602,8 +602,12 @@ function fillHits() {
 function marksEl(s) { return s.marks.map((m) => h("span", { class: "chip " + MARK[m][1] }, icon(MARK[m][2], 14), MARK[m][0] + (m === "breaks" || m === "mayBreak" ? ": " + s.breaks.map((n) => ruleWords(D.rules.find((r) => r.name === n) || { name: n })).join(", ") : ""))); }
 const swatch = (g) => h("span", { class: "sw " + g.color, "aria-hidden": "true", style: "width:10px;height:10px;border-radius:2px;display:inline-block;border:1px solid var(--line-strong)" });
 function stateBtn(id) { const s = ST.get(id); return h("button", { type: "button", class: "linkbtn", onclick: () => pickState(id) }, where(s)); }
-function moveList(list, dir) {
-  if (!list.length) return h("p", { class: "small muted" }, dir === "out" ? "No step leaves this state in the chart." : "No step leads here: it is where the system starts.");
+// The steps that leave a state or lead into it; for a parent, the steps that cross its edge, to or from a state inside it.
+const within = (id, p) => { for (let s = ST.get(id); s; s = s.parent ? ST.get(s.parent) : null) if (s.id === p) return true; return false; };
+const leaving = (s) => s.composite ? D.steps.filter((t) => within(t.from, s.id) && !within(t.to, s.id)) : out.get(s.id) || [];
+const entering = (s) => s.composite ? D.steps.filter((t) => !within(t.from, s.id) && within(t.to, s.id)) : into.get(s.id) || [];
+function moveList(list, dir, s) {
+  if (!list.length) return h("p", { class: "small muted" }, dir === "out" ? "No step leaves this state in the chart." : s.start ? "No step leads here: it is where the system starts." : "No step leads here in the chart.");
   return h("ul", { class: "moves" }, list.map((t) => h("li", null, h("button", { type: "button", class: "mv", "data-k": dir + "-" + t.id, onclick: () => pickStep(t.id) },
     h("span", null, t.label), h("span", { class: "to" }, icon(dir === "out" ? "arrow-right" : "arrow-left", 14), where(ST.get(dir === "out" ? t.to : t.from)))))));
 }
@@ -625,8 +629,8 @@ function statePanel(s) {
     s.modelStates > 1 ? h("p", { class: "small muted num" }, "Stands for " + plural(s.modelStates, "model state") + ".") : null,
     kids.length ? h("p", { class: "small" }, "Inside it: ", kids.map((c, i) => [i ? ", " : "", stateBtn(c.id)])) : null,
     h("div", { class: "two" },
-      h("section", { "aria-labelledby": "go-h" }, h("h3", { id: "go-h" }, "Where it can go"), moveList(out.get(s.id) || [], "out")),
-      h("section", { "aria-labelledby": "in-h" }, h("h3", { id: "in-h" }, "How one gets here"), moveList(into.get(s.id) || [], "in"))),
+      h("section", { "aria-labelledby": "go-h" }, h("h3", { id: "go-h" }, "Where it can go"), moveList(leaving(s), "out", s)),
+      h("section", { "aria-labelledby": "in-h" }, h("h3", { id: "in-h" }, "How one gets here"), moveList(entering(s), "in", s))),
     forAgent(s)];
 }
 // A phase opened from the overview or kept alone: its name and colour, its count, its states as rows (states with a mark first).

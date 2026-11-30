@@ -20,5 +20,18 @@
  [
   "screenshot",
   "SHOT-split-step.png"
+ ],
+ [
+  "eval",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const p = d.states.find((s) => s.composite && !s.start); if (!p) throw new Error('no parent that is not a start'); location.hash = p.id; return p.id; })()"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const d = JSON.parse(document.getElementById('chart-data').textContent); const p = d.states.find((s) => s.id === location.hash.slice(1)); const inside = (id) => { for (let s = d.states.find((x) => x.id === id); s; s = d.states.find((x) => x.id === s.parent)) if (s.id === p.id) return true; return false; }; const outs = d.steps.filter((t) => inside(t.from) && !inside(t.to)).map((t) => t.id).sort(); const ins = d.steps.filter((t) => !inside(t.from) && inside(t.to)).map((t) => t.id).sort(); const panel = document.getElementById('panel'); const got = (dir) => [...panel.querySelectorAll('[data-k^=\"' + dir + '-\"]')].map((b) => b.dataset.k.slice(dir.length + 1)).sort(); return outs.length > 0 && ins.length > 0 && JSON.stringify(got('out')) === JSON.stringify(outs) && JSON.stringify(got('in')) === JSON.stringify(ins) && !panel.textContent.includes('where the system starts'); })()"
+ ],
+ [
+  "screenshot",
+  "SHOT-parent-panel.png"
  ]
 ]
