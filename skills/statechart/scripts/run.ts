@@ -184,7 +184,7 @@ const runToFiles = (
 async function findTlc(cwd: string) {
   const { TLA2TOOLS, JAVA } = process.env;
   if (TLA2TOOLS) return { jar: TLA2TOOLS, java: JAVA || "java", prefix: [] };
-  // everystate stands in for `java -cp tla2tools.jar <main class>`: it ignores the JVM flags and the jar.
+  // everystate stands in for `java -cp tla2tools.jar <main class>`: it reads -DTLA-Library and ignores the other JVM flags and the jar.
   const prefix = ["--yes", EVERYSTATE, "java"];
   const r = await runChild("npx", ["--yes", EVERYSTATE, "--version"], { cwd, env: process.env });
   if (r.status !== 0)

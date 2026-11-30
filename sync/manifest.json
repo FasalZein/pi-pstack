@@ -351,7 +351,7 @@
       "edits": [
         {
           "find": " Then follow the verify skill once as the next agent would",
-          "replace": " When a TLA+ check still runs on Java TLC, move its command to everystate at a pinned version, and confirm that the verdict and the state counts are the same before and after. Then follow the verify skill once as the next agent would",
+          "replace": " When a TLA+ check still runs on Java TLC, move its command to everystate at a pinned version, and confirm that the verdict is the same before and after, and for a check that passes the count of distinct states too. When they differ, or everystate cannot run the model, keep Java TLC for that check and say why. Then follow the verify skill once as the next agent would",
           "count": 1
         }
       ]
@@ -835,7 +835,7 @@
       "edits": [
         {
           "find": "The first run installs TLC and Java with mise and needs the network.",
-          "replace": "The command checks the spec with everystate, a TLA+ model checker with TLC's command line and output, at a pinned version through `npx`. It needs no Java. The first run downloads it and needs the network. To check with Java TLC instead, set `TLA2TOOLS` to the path of `tla2tools.jar` and `JAVA` to a java binary.",
+          "replace": "The command checks the spec with everystate, a TLA+ model checker with TLC's command line and output, at a pinned version through `npx`. It needs Node with `npx`, and no Java. The first run downloads it and needs the network. To check with Java TLC instead, set `TLA2TOOLS` to the path of `tla2tools.jar` and `JAVA` to a java binary.",
           "count": 1
         },
         {
@@ -964,7 +964,7 @@
         },
         {
           "find": "  if (TLA2TOOLS) return { jar: TLA2TOOLS, java: JAVA || \"java\" };\n  const mise = (...args: string[]) =>\n    runChild(\"mise\", args, { cwd, env: { ...process.env, MISE_CEILING_PATHS: cwd } });\n  const where = () =>\n    Promise.all([mise(\"where\", TLC_TOOL), mise(\"which\", \"java\", \"--tool\", JAVA_TOOL)]);\n  let found = await where();\n  if (found.some((r) => r.status !== 0)) {\n    const r = await mise(\"install\", JAVA_TOOL, TLC_TOOL);\n    if (r.status !== 0)\n      throw new Error(\n        `Cannot find TLC: mise install failed: ${r.error?.message ?? r.stderr.trim()}\\nOr set TLA2TOOLS to the path of tla2tools.jar, and JAVA to a java binary (Java 11 or later).`,\n      );\n    found = await where();\n  }\n  return {\n    jar: path.join(found[0].stdout.trim(), \"tla2tools.jar\"),\n    java: JAVA || found[1].stdout.trim(),\n  };\n}",
-          "replace": "  if (TLA2TOOLS) return { jar: TLA2TOOLS, java: JAVA || \"java\", prefix: [] };\n  // everystate stands in for `java -cp tla2tools.jar <main class>`: it ignores the JVM flags and the jar.\n  const prefix = [\"--yes\", EVERYSTATE, \"java\"];\n  const r = await runChild(\"npx\", [\"--yes\", EVERYSTATE, \"--version\"], { cwd, env: process.env });\n  if (r.status !== 0)\n    throw new Error(\n      `Cannot start the model checker: npx --yes ${EVERYSTATE} --version failed: ${r.error?.message ?? (r.stderr.trim() || `exit ${r.status}`)}\\nThe first run downloads everystate with npx and needs the network. Or check with Java TLC: set TLA2TOOLS to the path of tla2tools.jar, and JAVA to a java binary (Java 11 or later).`,\n    );\n  return { jar: \"tla2tools.jar\", java: \"npx\", prefix };\n}",
+          "replace": "  if (TLA2TOOLS) return { jar: TLA2TOOLS, java: JAVA || \"java\", prefix: [] };\n  // everystate stands in for `java -cp tla2tools.jar <main class>`: it reads -DTLA-Library and ignores the other JVM flags and the jar.\n  const prefix = [\"--yes\", EVERYSTATE, \"java\"];\n  const r = await runChild(\"npx\", [\"--yes\", EVERYSTATE, \"--version\"], { cwd, env: process.env });\n  if (r.status !== 0)\n    throw new Error(\n      `Cannot start the model checker: npx --yes ${EVERYSTATE} --version failed: ${r.error?.message ?? (r.stderr.trim() || `exit ${r.status}`)}\\nThe first run downloads everystate with npx and needs the network. Or check with Java TLC: set TLA2TOOLS to the path of tla2tools.jar, and JAVA to a java binary (Java 11 or later).`,\n    );\n  return { jar: \"tla2tools.jar\", java: \"npx\", prefix };\n}",
           "count": 1
         },
         {

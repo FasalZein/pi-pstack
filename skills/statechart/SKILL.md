@@ -18,7 +18,7 @@ Work in a scratch folder outside the repo. Write a TLA+ spec and its config. The
 
 `scripts/statechart.ts` is TypeScript, so run it with a runtime that can execute TypeScript. `scripts/statechart` is a POSIX shell script that picks one. On native Windows, run `node --disable-warning=ExperimentalWarning <skill dir>/scripts/statechart.ts` with Node 22.18 to 22.x, or Node 23.6 or later.
 
-The command checks the spec with everystate, a TLA+ model checker with TLC's command line and output, at a pinned version through `npx`. It needs no Java. The first run downloads it and needs the network. To check with Java TLC instead, set `TLA2TOOLS` to the path of `tla2tools.jar` and `JAVA` to a java binary.
+The command checks the spec with everystate, a TLA+ model checker with TLC's command line and output, at a pinned version through `npx`. It needs Node with `npx`, and no Java. The first run downloads it and needs the network. To check with Java TLC instead, set `TLA2TOOLS` to the path of `tla2tools.jar` and `JAVA` to a java binary.
 
 ## Write the spec
 

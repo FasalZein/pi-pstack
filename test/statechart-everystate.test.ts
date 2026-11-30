@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-// Differential test: the shipped statechart, run with everystate (no TLA2TOOLS, no JAVA), against
+// Differential test: the shipped statechart, run with everystate (no TLA2TOOLS, no JAVA, no EVERYSTATE_BINARY), against
 // the reports, charts and exit codes that upstream recorded from Java TLC in its vendored corpus.
 const root = resolve(import.meta.dir, "..");
 const launcher = join(root, "skills/statechart/scripts/statechart");
@@ -31,7 +31,7 @@ const run = (args: string[], env: NodeJS.ProcessEnv) =>
   });
 
 describe("statechart with everystate gives the reports and charts that Java TLC gave", () => {
-  const { TLA2TOOLS: _jar, JAVA: _java, ...env } = process.env;
+  const { TLA2TOOLS: _jar, JAVA: _java, EVERYSTATE_BINARY: _binary, ...env } = process.env;
   for (const name of readdirSync(corpus).sort()) {
     test(
       name,
