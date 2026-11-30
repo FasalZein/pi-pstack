@@ -8,6 +8,7 @@ const root = resolve(import.meta.dir, "..");
 const manifest: Manifest = JSON.parse(readFileSync(join(root, "sync/manifest.json"), "utf8"));
 const vendorDir = join(root, "vendor", manifest.upstream.path);
 const skillsDir = join(root, "skills");
+const localDir = join(root, "local");
 
 // Expected sets come from ticket #2 and spec #1, not from the manifest.
 // Plain = upstream skills with no Cursor primitive (28 at the pin).
@@ -51,6 +52,10 @@ const TRANSFORMED: Record<string, string> = {
   // Owner decision: the formal verification skills check TLA+ models with everystate, not Java TLC.
   ...Object.fromEntries(FORMAL_VERIFICATION.map((s) => [`${s}/SKILL.md`, `skills/${s}/SKILL.md`])),
   "statechart/scripts/run.ts": "skills/statechart/scripts/run.ts",
+  // The live chart page (local/skills/statechart): compile() hands the page its parts, the worker writes it, --open opens it.
+  // The view's rules export (ir.ts, frontends/view.ts) and the label escaping that the overview shares (backends/mermaid.ts).
+  ...Object.fromEntries(["pipeline.ts", "worker.ts", "statechart.ts", "ir.ts", "frontends/view.ts", "backends/mermaid.ts"].map((f) => [`statechart/scripts/${f}`, `skills/statechart/scripts/${f}`])),
+  "statechart/references/render.md": "skills/statechart/references/render.md",
 };
 const PINNED_COMMIT = "792440e8a560a4a3f63748cdee70491ecd412982";
 
@@ -67,7 +72,7 @@ describe("manifest", () => {
   });
 
   test("committed skills/ equals a fresh fail-closed import of vendor/", () => {
-    expect(() => runSync({ vendorDir, outDir: skillsDir, manifest, mode: "check" })).not.toThrow();
+    expect(() => runSync({ vendorDir, localDir, outDir: skillsDir, manifest, mode: "check" })).not.toThrow();
   });
 
   test("every transform records an expected blob and positive occurrence counts", () => {
@@ -120,6 +125,11 @@ describe("shipped skills", () => {
     for (const name of shipped) {
       for (const file of files(join(skillsDir, name))) {
         const rel = file.slice(skillsDir.length + 1);
+        if (existsSync(join(localDir, "skills", rel))) {
+          // Repository-owned file: the import copies it from local/; the drift check above covers its bytes.
+          expect(manifest.files[`skills/${rel}`], rel).toBeUndefined();
+          continue;
+        }
         if (rel in TRANSFORMED) {
           const entry = manifest.files[TRANSFORMED[rel]];
           expect(entry?.action, rel).toBe("transform");

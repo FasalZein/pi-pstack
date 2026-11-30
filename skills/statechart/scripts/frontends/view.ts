@@ -55,7 +55,7 @@ const isPlainObject = (v: unknown): v is { [key: string]: unknown } => {
 
 const isString = (v: unknown) => typeof v === "string";
 
-const VIEW_EXPORTS = ["state", "step", "group", "colors", "title"];
+const VIEW_EXPORTS = ["state", "step", "group", "colors", "title", "rules"];
 
 type Inspect = (value: unknown, options: { breakLength: number }) => string;
 
@@ -83,12 +83,16 @@ export function checkView(
   const group = pick("group", "a function", isFunction);
   const exported = pick("colors", "a plain object", isPlainObject);
   const title = pick("title", "a string", isString);
+  const says = pick("rules", "a plain object", isPlainObject);
   if (wrong.length) throw new Error(`The view's ${list(wrong)}.`);
   if (group !== undefined && exported === undefined)
     throw new Error("The view exports group() but no colors. Give each group a color in colors.");
   const colors: { [group: string]: string } = Object.create(null);
   const bad: string[] = [];
   for (const [name, color] of Object.entries(exported ?? {})) {
+    // The page's overview draws a state with no group under its own id (s and digits); a group cannot take one.
+    if (/^s\d+$/.test(name))
+      throw new Error(`The view's colors name the group ${JSON.stringify(name)}, which looks like a state id of the chart. Give the group another name.`);
     if (typeof color === "string" && THEME_COLORS.includes(color)) colors[name] = color;
     else bad.push(`${JSON.stringify(name)} the color ${literal(color)}`);
   }
@@ -106,6 +110,12 @@ export function checkView(
         );
       return g;
     });
+  const rules: { [rule: string]: string } = Object.create(null);
+  for (const [name, sentence] of Object.entries(says ?? {})) {
+    if (typeof sentence !== "string" || !sentence.trim())
+      throw new Error(`The view's rules give ${JSON.stringify(name)} ${literal(sentence)}. Give each rule one sentence.`);
+    rules[name] = sentence;
+  }
   return {
     state: state && ((vars: Vars) => state(jsonVars(vars))),
     step:
@@ -114,6 +124,7 @@ export function checkView(
     group: named,
     colors,
     title,
+    rules,
     [checked]: true,
   };
 }

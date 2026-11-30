@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# End to end on the designer's page (assets/chart.html), opened from disk in agent-browser with real clicks and
+# key presses: the rule's sentence, a click on a state, f and Esc for full screen with the same state selected,
+# a path played forward and back with the state of every region lit, the overview by phase, a chart of more than
+# 40 states that opens folded, a hostile drawing that runs nothing and fetches nothing; no console error, no page error and no request besides the page.
+# Usage: e2e/statechart-page.sh SCREENSHOT-DIR
+set -euo pipefail
+repo=$(cd "$(dirname "$0")/.." && pwd)
+shots=$1
+corpus=$repo/vendor/pstack/skills/statechart/scripts/test/corpus
+out=$(mktemp -d)
+session=
+trap 'agent-browser --session "$session" close >/dev/null 2>&1 || true; rm -rf "$out"' EXIT
+mkdir -p "$shots"
+chart() { "$repo/skills/statechart/scripts/statechart" "$@" >/dev/null || [ $? -eq 1 ]; }
+flow() { # flow NAME CHART-DIR
+  echo "== $1"
+  # A fresh browser for each page, so that no full-screen state or log carries over.
+  [ -z "$session" ] || agent-browser --session "$session" close >/dev/null 2>&1 || true
+  session=statechart-page-$$-$1
+  sed -e "s|PAGE_URL|file://$2/chart.html|" -e "s|SHOT-|$shots/$1-|" "$repo/e2e/$1.json" | agent-browser --session "$session" batch --bail || {
+    agent-browser --session "$session" eval "(() => JSON.stringify({ url: location.href, html: document.documentElement.className, lit: [...document.querySelectorAll('.map-svg [data-state].lit')].map((n) => n.dataset.state), sel: [...document.querySelectorAll('.map-svg [data-state].sel')].map((n) => n.dataset.state), focus: document.activeElement?.dataset?.k ?? document.activeElement?.tagName, y: scrollY, panel: document.getElementById('panel')?.textContent.slice(0, 120) }))()" >&2
+    exit 1
+  }
+  local errors console requests
+  errors=$(agent-browser --session "$session" errors)
+  console=$(agent-browser --session "$session" console)
+  # data: URLs (the page's own fonts and icons) are not requests over the network.
+  requests=$(agent-browser --session "$session" network requests | grep -v "^$" | grep -v "] GET data:" || true)
+  printf 'errors: %s\nconsole: %s\nrequests: %s\n' "$errors" "$console" "$requests"
+  if printf '%s\n%s\n' "$errors" "$console" | grep -qi error; then echo "FAIL $1: console or page error" >&2; exit 1; fi
+  # Only file:// loads of the chart pages; anything else is a request the page must not make.
+  if printf '%s\n' "$requests" | grep -v "GET file://$out/[a-z]*/chart.html (Document)" | grep -q .; then echo "FAIL $1: a request besides the page" >&2; exit 1; fi
+}
+chart "$corpus/TwoPhase/TwoPhase.tla" --view "$repo/e2e/twophase-flat.mjs" --out "$out/flat"
+flow statechart-page "$out/flat"
+# The same page with hostile drawings: nothing in a drawing may run code or fetch.
+bun "$repo/e2e/hostile.mjs" "$out/flat/chart.html" "$out/hostile/chart.html"
+flow statechart-hostile "$out/hostile"
+chart "$corpus/TwoPhase/TwoPhase.tla" --view "$repo/e2e/twophase-groups.mjs" --out "$out/groups"
+flow statechart-overview "$out/groups"
+chart "$repo/e2e/JobQueue.tla" --view "$repo/e2e/jobqueue-view.mjs" --out "$out/large"
+flow statechart-large "$out/large"
+echo PASS

@@ -4,6 +4,9 @@
   "type": "module",
   "scripts": {
     "sync": "bun scripts/sync.ts",
-    "check": "bun scripts/sync.ts --check && bun test"
+    "check": "bun install --frozen-lockfile && bun scripts/sync.ts --check && bun test"
+  },
+  "devDependencies": {
+    "fast-check": "4.5.3"
   }
 }
