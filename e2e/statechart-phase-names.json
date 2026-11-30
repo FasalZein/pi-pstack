@@ -1,0 +1,63 @@
+[
+ [
+  "open",
+  "PAGE_URL"
+ ],
+ [
+  "wait",
+  "--fn",
+  "document.querySelectorAll('.phase').length === 2"
+ ],
+ [
+  "eval",
+  "[...document.querySelectorAll('.phase')].find((x) => x.dataset.k === 'ph-' + \"Two\\nlines\").click()"
+ ],
+ [
+  "wait",
+  "--fn",
+  "location.hash === '#phase/Two%0Alines' && (() => { const p = document.getElementById('panel'); const b = [...document.querySelectorAll('.phase')].find((x) => x.dataset.k === 'ph-' + \"Two\\nlines\"); return p.textContent.includes('A phase') && p.querySelector('h2')?.textContent === \"Two\\nlines\" && b?.getAttribute('aria-pressed') === 'true'; })()"
+ ],
+ [
+  "open",
+  "about:blank"
+ ],
+ [
+  "open",
+  "PAGE_URL#phase/Two%0Alines"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const p = document.getElementById('panel'); const b = [...document.querySelectorAll('.phase')].find((x) => x.dataset.k === 'ph-' + \"Two\\nlines\"); return p.textContent.includes('A phase') && p.querySelector('h2')?.textContent === \"Two\\nlines\" && b?.getAttribute('aria-pressed') === 'true'; })()"
+ ],
+ [
+  "screenshot",
+  "SHOT-line-break.png"
+ ],
+ [
+  "eval",
+  "[...document.querySelectorAll('.phase')].find((x) => x.dataset.k === 'ph-' + \"Two\\nlines\").click()"
+ ],
+ [
+  "eval",
+  "[...document.querySelectorAll('.phase')].find((x) => x.dataset.k === 'ph-' + \"\").click()"
+ ],
+ [
+  "wait",
+  "--fn",
+  "location.hash === '#phase/' && (() => { const p = document.getElementById('panel'); const b = [...document.querySelectorAll('.phase')].find((x) => x.dataset.k === 'ph-' + \"\"); return p.textContent.includes('A phase') && p.querySelector('h2')?.textContent === \"\" && b?.getAttribute('aria-pressed') === 'true'; })()"
+ ],
+ [
+  "open",
+  "about:blank"
+ ],
+ [
+  "open",
+  "PAGE_URL#phase/"
+ ],
+ [
+  "wait",
+  "--fn",
+  "(() => { const p = document.getElementById('panel'); const b = [...document.querySelectorAll('.phase')].find((x) => x.dataset.k === 'ph-' + \"\"); return p.textContent.includes('A phase') && p.querySelector('h2')?.textContent === \"\" && b?.getAttribute('aria-pressed') === 'true'; })()"
+ ]
+]

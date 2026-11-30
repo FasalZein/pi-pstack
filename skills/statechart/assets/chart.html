@@ -321,7 +321,8 @@ function readRoute() {
   // A mistyped or truncated link (#%E0) is read as it stands, not a reason to stop the page.
   let raw = location.hash.slice(1), m; try { raw = decodeURIComponent(raw); } catch {}
   if ((m = /^path\/(.+?)(?:\/(invariant|deadlock|property))?\/(\d+)$/.exec(raw))) { const i = D.paths.findIndex((p) => p.rule === m[1] && (!m[2] || p.ruleKind === m[2])); if (i >= 0) return { mode: "play", path: i, at: Math.min(+m[3], D.paths[i].steps.length - 1), sel: null, step: null }; }
-  if ((m = /^phase\/(.+)$/.exec(raw)) && GROUP.has(m[1])) return { mode: "explore", picked: false, sel: (D.states.find((s) => s.start) || D.states[0] || {}).id || null, step: null, phases: new Set([m[1]]) };
+  // Any name the view accepts, a line break or nothing at all included.
+  if ((m = /^phase\/([\s\S]*)$/.exec(raw)) && GROUP.has(m[1])) return { mode: "explore", picked: false, sel: (D.states.find((s) => s.start) || D.states[0] || {}).id || null, step: null, phases: new Set([m[1]]) };
   if (ST.has(raw)) return { mode: "explore", picked: true, sel: raw, step: null };
   if (STEP.has(raw)) return { mode: "explore", sel: null, step: raw };
   return { mode: "explore", picked: false, sel: (D.states.find((s) => s.start) || D.states[0] || {}).id || null, step: null };

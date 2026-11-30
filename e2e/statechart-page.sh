@@ -57,6 +57,9 @@ chart "$repo/e2e/Sync.tla" --view "$repo/e2e/sync-view.mjs" --out "$out/sync"
 flow statechart-sync "$out/sync"
 chart "$repo/e2e/Dup.tla" --out "$out/dup"
 flow statechart-dup "$out/dup"
+# Phase names with a line break and with nothing at all round-trip through the address.
+chart "$repo/e2e/Dup.tla" --view "$repo/e2e/phase-names-view.mjs" --out "$out/names"
+flow statechart-phase-names "$out/names"
 chart "$corpus/HiddenClock/HiddenClock.tla" --out "$out/stutter"
 flow statechart-stutter "$out/stutter"
 # Login draws parents: a step split by a parent entry, and a parent's own arrows.
