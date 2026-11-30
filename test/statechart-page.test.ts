@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -257,18 +257,18 @@ const run = (args: string[], env: NodeJS.ProcessEnv) =>
 // Differential: the real checker on small specs; chart.json against report.md and chart.mmd.
 describe("chart.json agrees with report.md and chart.mmd from the real checker", () => {
   const { TLA2TOOLS: _jar, JAVA: _java, EVERYSTATE_BINARY: _binary, ...env } = process.env;
+  // One real checker run per test, each within its own limit.
   for (const name of ["Login", "LoginParallel", "MediaPlayerProps"])
-    test(name, async () => {
+    describe(name, () => {
       const tmp = mkdtempSync(join(tmpdir(), "statechart-page-"));
-      try {
-        const dir = join(corpus, name);
-        const args = (out: string) => [join(dir, `${name}.tla`), "--view", join(dir, "view.mjs"), "--out", out];
-        await run(args(join(tmp, "a")), env);
-        // Another folder, time zone and locale give the same bytes.
-        await run(args(join(tmp, "elsewhere", "b")), { ...env, TZ: "Pacific/Chatham", LANG: "de_DE.UTF-8", LC_ALL: "de_DE.UTF-8" });
-        const read = (d: string, f: string) => readFileSync(join(tmp, d, f), "utf8");
-        expect(read("elsewhere/b", "chart.json")).toBe(read("a", "chart.json"));
-        expect(read("elsewhere/b", "chart.html")).toBe(read("a", "chart.html"));
+      afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+      const dir = join(corpus, name);
+      const args = (out: string) => [join(dir, `${name}.tla`), "--view", join(dir, "view.mjs"), "--out", out];
+      const read = (d: string, f: string) => readFileSync(join(tmp, d, f), "utf8");
+      let first: Promise<number | null> | undefined;
+      const runA = () => (first ??= run(args(join(tmp, "a")), env));
+      test("chart.json against report.md and chart.mmd", async () => {
+        await runA();
         const data: PageData = JSON.parse(read("a", "chart.json"));
         const mmd = read("a", "chart.mmd");
         const report = read("a", "report.md");
@@ -293,10 +293,15 @@ describe("chart.json agrees with report.md and chart.mmd from the real checker",
         expect(data.rules.map((r) => r.name).sort()).toEqual(
           [...report.matchAll(/^## (\S+) breaks$/gm)].map((m) => m[1]).concat(report.match(/^## Rules that hold\n(.*)$/m)?.[1].split(", ") ?? []).sort(),
         );
-      } finally {
-        rmSync(tmp, { recursive: true, force: true });
-      }
-    }, 60_000);
+      }, 60_000);
+      // Another folder, time zone and locale give the same bytes.
+      test("same bytes from another folder, time zone and locale", async () => {
+        await runA();
+        await run(args(join(tmp, "elsewhere", "b")), { ...env, TZ: "Pacific/Chatham", LANG: "de_DE.UTF-8", LC_ALL: "de_DE.UTF-8" });
+        expect(read("elsewhere/b", "chart.json")).toBe(read("a", "chart.json"));
+        expect(read("elsewhere/b", "chart.html")).toBe(read("a", "chart.html"));
+      }, 60_000);
+    });
 });
 
 const runCaught = (args: string[], env: NodeJS.ProcessEnv) =>
