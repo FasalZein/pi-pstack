@@ -389,6 +389,27 @@ describe("a page that cannot be built leaves the report as it was", () => {
     }
   }, 120_000);
 
+  // Requirement (N-9): --open after a failed page says there is no page, not that there is no chart.
+  test("--open with no Pele says there is no page, and keeps the checker's exit", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "statechart-noopen-"));
+    try {
+      const dir = join(corpus, "Login");
+      const { TLA2TOOLS: _jar, JAVA: _java, EVERYSTATE_BINARY: _binary, ...env } = process.env;
+      const r = await runCaught([join(dir, "Login.tla"), "--view", join(dir, "view.mjs"), "--out", join(tmp, "out"), "--open"], {
+        ...env,
+        STATECHART_CACHE: join(tmp, "cache"),
+        PATH: `${offline(tmp)}:${env.PATH}`,
+      });
+      expect(r.status).toBe(0);
+      const lines = r.stderr.trim().split("\n");
+      expect(lines).toHaveLength(2);
+      expect(lines[1]).toMatch(/^There is no chart\.html to open: the page could not be built\. Open chart\.mmd instead\.$/);
+      expect(readdirSync(join(tmp, "out")).sort()).toEqual(["chart.mmd", "report.md", "tlc.out"]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }, 120_000);
+
   test("Pele's drawing does not map onto the chart", async () => {
     const s = { n: 3, extra: [], broken: [false, true, false, false, false, false], shape: "flat", names: ["a", "b", "c", "d", "e", "f"], parents: [0, 0, 0, 0, 0, 0], steps: ["go", "back"], grouped: false, lasso: false, rulesSay: false, title: undefined } as Scenario;
     const { result, view } = build(s);
