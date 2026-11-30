@@ -658,3 +658,36 @@ describe("two rules with one name", () => {
     expect(contractErrors(d)).toEqual([]);
   });
 });
+
+// Requirement (A-8, contract v3 point 8: "Both mappings are exact and checked"): the map is checked against the
+// role-bearing elements the page addresses (a node or cluster group per state, an edge group per arrow), each exactly
+// once, in both directions, for both maps and the overview. A drawing that fails gives no page.
+describe("a drawing whose role-bearing elements do not match gives no page", () => {
+  const svgChange = (real: Pele, change: (svg: string) => string): Pele => ({ parse: (x, o) => real.parse(x, o), render: (x, o) => ({ svg: change(real.render(x, o).svg) }) });
+  const inputs = (s: Scenario) => {
+    const { result, view } = build(s);
+    const page = compile(result, view).page!;
+    return { mmd: `${mermaidLines(page.chart).join("\n")}\n`, built: pageData(page, { spec: "Gen.tla", config: "Gen.cfg", engine: "TLC" }) };
+  };
+  const extra = (tag: string) => (svg: string) => svg.replace(/<\/svg>$/, tag + "</svg>");
+  for (const [what, change] of [
+    ["the edge groups lost their role class (labels kept)", (svg: string) => svg.replaceAll('class="pele-edge pele-transition"', 'class="pele-transition"')],
+    ["a state's group drawn twice", extra('<g class="pele-node pele-state" data-id="s1"></g>')],
+    ["an extra state the data does not have", extra('<g class="pele-node pele-state" data-id="s99"></g>')],
+    ["an edge group drawn twice", extra('<g class="pele-edge pele-transition" data-id="edge1"></g>')],
+    ["an extra edge", extra('<g class="pele-edge pele-transition" data-id="edge99"></g>')],
+  ] as const)
+    test(what, async () => {
+      const { mmd, built } = inputs({ ...BASE, shape: "parents" });
+      expect(contractErrors(withDrawings(mmd, built, await lazyPele()))).toEqual([]);
+      expect(() => withDrawings(mmd, built, svgChange(pele, change))).toThrow(/The chart page cannot be built/);
+    });
+  test("an overview box that lost its role class", async () => {
+    const { mmd, built } = inputs({ ...BASE, n: 4, grouped: true });
+    expect(built.data.groups.length).toBeGreaterThan(1);
+    const real = await lazyPele();
+    // Only the overview's drawing (the one with boxes g0, g1) changes.
+    const bad = svgChange(real, (svg) => (svg.includes('data-id="g0"') ? svg.replaceAll('class="pele-node pele-state', 'class="pele-state') : svg));
+    expect(() => withDrawings(mmd, built, bad)).toThrow(/The chart page cannot be built/);
+  });
+});

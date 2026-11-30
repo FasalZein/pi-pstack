@@ -411,7 +411,36 @@ export function drawings(mmd: string) {
   return { tall: plain.replace(DIRECTION, "$1"), wide: plain.replace(DIRECTION, "$1  direction LR\n") };
 }
 
-const svgIds = (svg: string) => new Set([...svg.matchAll(/data-id="([^"]*)"/g)].map((m) => m[1]));
+type Graph = ReturnType<Pele["parse"]>["graph"];
+/** The groups of a drawing that the page addresses, by data-id: node or cluster groups, and edge groups. */
+function roles(svg: string) {
+  const nodes = new Map<string, number>();
+  const edges = new Map<string, number>();
+  for (const [tag] of svg.matchAll(/<g\b[^>]*>/g)) {
+    const id = /\sdata-id="([^"]*)"/.exec(tag)?.[1];
+    if (id === undefined) continue;
+    const cls = (/\sclass="([^"]*)"/.exec(tag)?.[1] ?? "").split(/\s+/);
+    if (cls.includes("pele-node") || cls.includes("pele-cluster")) nodes.set(id, (nodes.get(id) ?? 0) + 1);
+    if (cls.includes("pele-edge")) edges.set(id, (edges.get(id) ?? 0) + 1);
+  }
+  return { nodes, edges };
+}
+/**
+ * Both directions: each mapped node and each of Pele's edges is exactly one group of its role in the SVG, and each
+ * such group is a mapped node, one of Pele's edges, or a node of Pele's own (a start node, a region box) that is
+ * named like no state.
+ */
+function checkRoles(what: string, svg: string, graph: Graph, mapped: Iterable<string>) {
+  const { nodes, edges } = roles(svg);
+  const want = new Set(mapped);
+  for (const id of want) if (nodes.get(id) !== 1) fail(`Pele did not draw ${id} once as a node of the ${what}: ${nodes.get(id) ?? 0} node groups`);
+  const graphNodes = new Set(graph.nodes.map((n) => n.id));
+  for (const [id, n] of nodes)
+    if (!want.has(id) && (n !== 1 || !graphNodes.has(id) || /^s\d+$/.test(id))) fail(`Pele drew a node ${id} in the ${what} that the data does not have`);
+  const graphEdges = new Set(graph.edges.map((e) => e.id));
+  for (const id of graphEdges) if (edges.get(id) !== 1) fail(`Pele did not draw the edge ${id} once in the ${what}: ${edges.get(id) ?? 0} edge groups`);
+  for (const id of edges.keys()) if (!graphEdges.has(id)) fail(`Pele drew an edge ${id} in the ${what} that its graph does not have`);
+}
 
 /** The map from Pele's drawing of one text to the data, checked against the data-ids of the SVG. A mismatch throws. */
 export function pageMap(text: string, built: ReturnType<typeof pageData>, pele: Pele): PageMap {
@@ -419,11 +448,11 @@ export function pageMap(text: string, built: ReturnType<typeof pageData>, pele: 
   same("the edges of chart.mmd and of the page", mmdEdges(text), edges.map((e) => [e.from, e.to]));
   const { graph } = pele.parse(text, PARSE_OPTIONS);
   const svg = pele.render(text, PELE_OPTIONS).svg;
-  const dataIds = svgIds(svg);
+  checkRoles("drawing", svg, graph, data.states.map((s) => s.id));
   const nodeIds = new Set(graph.nodes.map((n) => n.id));
   const nodes: { [dataId: string]: string } = {};
   for (const s of data.states) {
-    if (!nodeIds.has(s.id) || !dataIds.has(s.id)) fail(`Pele did not draw the state ${JSON.stringify(s.label)} as ${s.id}`);
+    if (!nodeIds.has(s.id)) fail(`Pele did not draw the state ${JSON.stringify(s.label)} as ${s.id}`);
     nodes[s.id] = s.id;
   }
   if (graph.edges.length !== edges.length) fail(`Pele drew ${graph.edges.length} edges, chart.mmd has ${edges.length}`);
@@ -438,7 +467,6 @@ export function pageMap(text: string, built: ReturnType<typeof pageData>, pele: 
     const startOk = want.from !== null ? e.start === want.from : parent === null ? topStart(e.start) : e.start === `${parent}_start`;
     if (!startOk || e.end !== want.to)
       fail(`Pele's edge ${e.id} goes ${e.start} to ${e.end}, chart.mmd has ${want.from ?? (parent ? `[*] in ${parent}` : "[*]")} to ${want.to}`);
-    if (!dataIds.has(e.id)) fail(`Pele did not draw the edge ${e.id}`);
     if (want.from === null && !want.src.length) continue;
     // A start edge inside a parent leaves the parent's cluster.
     const from = want.from ?? parent;
@@ -503,16 +531,16 @@ export function overviewMap(data: Omit<PageData, "maps" | "overview">, pele: Pel
   if (!o) return null;
   const { graph } = pele.parse(o.text, PARSE_OPTIONS);
   const svg = pele.render(o.text, PELE_OPTIONS).svg;
-  const dataIds = svgIds(svg);
+  checkRoles("overview", svg, graph, o.nameOf.keys());
   const nodes: { [dataId: string]: string } = {};
   for (const [id, name] of o.nameOf) {
-    if (!graph.nodes.some((n) => n.id === id) || !dataIds.has(id)) fail(`Pele did not draw the overview box ${id}`);
+    if (!graph.nodes.some((n) => n.id === id)) fail(`Pele did not draw the overview box ${id}`);
     nodes[id] = name;
   }
   if (graph.edges.length !== o.crossings.length) fail(`Pele drew ${graph.edges.length} overview arrows, the overview has ${o.crossings.length}`);
   const edges = graph.edges.map((e, i) => {
     const c = o.crossings[i];
-    if (e.start !== c.from || e.end !== c.to || !dataIds.has(e.id)) fail(`Pele's overview arrow ${e.id} goes ${e.start} to ${e.end}, the overview has ${c.from} to ${c.to}`);
+    if (e.start !== c.from || e.end !== c.to) fail(`Pele's overview arrow ${e.id} goes ${e.start} to ${e.end}, the overview has ${c.from} to ${c.to}`);
     return { id: e.id, from: must(o.nameOf, c.from), to: must(o.nameOf, c.to), steps: c.steps };
   });
   return { svg, nodes, edges, ungrouped: o.ungrouped };
