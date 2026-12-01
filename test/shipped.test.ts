@@ -58,7 +58,8 @@ const TRANSFORMED: Record<string, string> = {
   // The view's rules export (ir.ts, frontends/view.ts) and the label escaping that the overview shares (backends/mermaid.ts).
   ...Object.fromEntries(["pipeline.ts", "worker.ts", "statechart.ts", "ir.ts", "frontends/view.ts", "backends/mermaid.ts"].map((f) => [`statechart/scripts/${f}`, `skills/statechart/scripts/${f}`])),
   "statechart/references/render.md": "skills/statechart/references/render.md",
-  // Lean mode (cursor/plugins #1366): `Readonly<Record<K, V>>` becomes `{ readonly [k: K]: V }`, the same type,
+  // Lean mode (cursor/plugins #1366): `Readonly<Record<string, V>>` becomes the mapped type `{ readonly [k in string]: V }`,
+  // whose keyof is `string` as upstream's is (an index signature would widen it to `string | number`),
   // because the Cursor-flag check reads the word `Readonly`.
   ...Object.fromEntries(["lean/toolchain.ts", "lean/ir.ts", "lean/backends/mermaid.ts"].map((f) => [`statechart/scripts/${f}`, `skills/statechart/scripts/${f}`])),
 };

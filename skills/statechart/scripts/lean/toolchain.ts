@@ -7,7 +7,7 @@ export type LeanRelease = {
   assets: Record<PlatformKey, { filename: string; sha256: string }>;
 };
 
-export const SUPPORTED_RELEASES: { readonly [release: string]: LeanRelease } = {
+export const SUPPORTED_RELEASES: { readonly [release in string]: LeanRelease } = {
   [SUPPORTED_LEAN]: {
     version: SUPPORTED_LEAN,
     assets: {

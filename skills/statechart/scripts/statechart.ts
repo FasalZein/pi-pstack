@@ -22,6 +22,7 @@ compiles THEOREM's lemma dependency graph and proof tree to Mermaid flowcharts.
                  Lean exports: title, lemma(info), group(info), branch(info), caseLabel(tag, info).
   --tactics      Show raw Lean tactic lines inside proof-tree boxes (Lean only).
   --out DIR      Output folder (must be new or empty).
+                 TLA+ also writes chart.json and chart.html there when it can build the page.
                  TLA+ default: SPEC-chart. Lean default: <short-theorem>-proof beside FILE.lean.
   --open         Open chart.html in the default browser after the command writes it (TLA+ only).
 Exit code: 0 when every rule holds or the proof is clean, 1 when a rule breaks or the proof has

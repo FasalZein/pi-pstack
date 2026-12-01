@@ -100,7 +100,7 @@ function edgeDecl(edge: FlowEdge): string {
   return `${edge.from} ${arrow}|"${encodeText(edge.label)}"| ${edge.to}`;
 }
 
-const CLASS_STYLES: { readonly [name: string]: string } = {
+const CLASS_STYLES: { readonly [name in string]: string } = {
   target: "fill:#e8f2ff,stroke:#1680f3,stroke-width:2.5px,color:#0d4ea6",
   goalRoot: "fill:#e8f2ff,stroke:#1680f3,stroke-width:2px,color:#0d4ea6",
   subRoot: "fill:#eef2ff,stroke:#6366f1,stroke-width:2px,color:#3730a3",

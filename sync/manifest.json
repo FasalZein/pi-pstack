@@ -879,7 +879,7 @@
         },
         {
           "find": "Do not use another renderer unless the operator asks for it.\n",
-          "replace": "Do not use another renderer unless the operator asks for it.\n\nIn TLA+ mode, beside `chart.mmd`, the command writes `chart.json` and `chart.html`. `chart.json` is the chart as data (`statechart/page@1`): each state with its marks and one model state behind it, each step with its TLC action, each bug path, two drawings by Pele (tall and wide) with the map from each to the states, and, when the view gives two or more groups, an overview folded by phase. Read `chart.json` when you need a fact from the chart. Give the person `chart.html`: one page that loads nothing from the network, where they click a state to see it and step through each bug path with the arrow keys. With `--open`, the command opens it in the default browser. The first run also installs Pele and needs the network.\n",
+          "replace": "Do not use another renderer unless the operator asks for it.\n\nIn TLA+ mode, beside `chart.mmd`, the command writes `chart.json` and `chart.html` when it can build the page; when Pele cannot be installed or cannot draw the chart, it warns and writes neither. `chart.json` is the chart as data (`statechart/page@1`): each state with its marks and one model state behind it, each step with its TLC action, each bug path, two drawings by Pele (tall and wide) with the map from each to the states, and, when the view gives two or more groups, an overview folded by phase. Read `chart.json` when you need a fact from the chart. When the run built it, give the person `chart.html`: one page that loads nothing from the network, where they click a state to see it and step through each bug path with the arrow keys. With `--open`, the command opens it in the default browser. Without a page, hand over `report.md` and `chart.mmd`. The first run also installs Pele and needs the network.\n",
           "count": 1
         }
       ]
@@ -1014,7 +1014,7 @@
       "edits": [
         {
           "find": "CLASS_STYLES: Readonly<Record<string, string>> =",
-          "replace": "CLASS_STYLES: { readonly [name: string]: string } =",
+          "replace": "CLASS_STYLES: { readonly [name in string]: string } =",
           "count": 1
         }
       ]
@@ -1041,7 +1041,7 @@
       "edits": [
         {
           "find": "STANDARD_CASE_TAGS: Readonly<Record<string, string>> =",
-          "replace": "STANDARD_CASE_TAGS: { readonly [tag: string]: string } =",
+          "replace": "STANDARD_CASE_TAGS: { readonly [tag in string]: string } =",
           "count": 1
         }
       ]
@@ -1104,7 +1104,7 @@
       "edits": [
         {
           "find": "SUPPORTED_RELEASES: Readonly<Record<string, LeanRelease>> =",
-          "replace": "SUPPORTED_RELEASES: { readonly [release: string]: LeanRelease } =",
+          "replace": "SUPPORTED_RELEASES: { readonly [release in string]: LeanRelease } =",
           "count": 1
         }
       ]
@@ -1213,6 +1213,11 @@
         {
           "find": "group(vars), colors, title.\n",
           "replace": "group(vars), colors, title, rules.\n",
+          "count": 1
+        },
+        {
+          "find": "  --out DIR      Output folder (must be new or empty).\n",
+          "replace": "  --out DIR      Output folder (must be new or empty).\n                 TLA+ also writes chart.json and chart.html there when it can build the page.\n",
           "count": 1
         },
         {
@@ -3110,332 +3115,332 @@
     "skills/statechart/scripts/test/lean-attribute.test.ts": {
       "action": "omit",
       "blob": "c515862b239757e1d3553bb053874485c0855b16",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-cli.test.ts": {
       "action": "omit",
       "blob": "f8d801283a3d9bfd49d3a0bcb8c96e3bcd2e8893",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/BranchFold/BranchFold.lean": {
       "action": "omit",
       "blob": "88c1992bb8abb683986f6db3426c2615fea89d5c",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/BranchFold/expected.exit": {
       "action": "omit",
       "blob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/BranchFold/facts.json": {
       "action": "omit",
       "blob": "2f5eebbf8878871aef8a4d531cb80dc038deb0b2",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/BranchFold/lemmas.mmd": {
       "action": "omit",
       "blob": "c600049829fc2129efb38e3e60ff2fa2cc14c52f",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/BranchFold/proof.mmd": {
       "action": "omit",
       "blob": "8a619d8645e3e01e0245abd5efc44d7c3d5d8e8c",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/BranchFold/report.md": {
       "action": "omit",
       "blob": "a657cc3d4c239877c5b4ca4db818c7bed9727738",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/Clean/Clean.lean": {
       "action": "omit",
       "blob": "ea034d5c39470c286deb7f8a558f69637d9a9d34",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/Clean/expected.exit": {
       "action": "omit",
       "blob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/Clean/facts.json": {
       "action": "omit",
       "blob": "4f44a0ffdb405d06588fd4df45380ace929dc4e7",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/Clean/lemmas.mmd": {
       "action": "omit",
       "blob": "c648087a504c082fe085d65d757fe5d09f0b03e6",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/Clean/proof.mmd": {
       "action": "omit",
       "blob": "921e55f950e71288a2b660cca7e6dcfbef4191ff",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/Clean/report.md": {
       "action": "omit",
       "blob": "ebac96d2f7c5a4123ecaa6bf29fb0a7345a5ba48",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/CustomAxiom/CustomAxiom.lean": {
       "action": "omit",
       "blob": "691f0faa4a8a1af4b8d1b8beda5bbff1712d190e",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/CustomAxiom/expected.exit": {
       "action": "omit",
       "blob": "d00491fd7e5bb6fa28c517a0bb32b8b506539d4d",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/CustomAxiom/facts.json": {
       "action": "omit",
       "blob": "fac5ce376f8c2d8294cd367a1b3a2b85782b86fa",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/CustomAxiom/lemmas.mmd": {
       "action": "omit",
       "blob": "9b7c2108590a76b787f4441ae5ac03f881677bb3",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/CustomAxiom/proof.mmd": {
       "action": "omit",
       "blob": "70e0052829a6483800fb8fe80dff9c9107a56c7c",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/CustomAxiom/report.md": {
       "action": "omit",
       "blob": "35b3d466800d2e7ef2d010c511877dd9b87e52a1",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/EquationArms/EquationArms.lean": {
       "action": "omit",
       "blob": "15a1933149f128fc5bbd83c55d375c46cbf9384b",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/EquationArms/expected.exit": {
       "action": "omit",
       "blob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/EquationArms/facts.json": {
       "action": "omit",
       "blob": "8a12e3d34d371686b37a5923b9ed47d6ab7b5288",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/EquationArms/lemmas.mmd": {
       "action": "omit",
       "blob": "c600049829fc2129efb38e3e60ff2fa2cc14c52f",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/EquationArms/proof.mmd": {
       "action": "omit",
       "blob": "fb4b86eb54ad06ecc7594e8a341dbcf241c0b4ff",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/EquationArms/report.md": {
       "action": "omit",
       "blob": "dbf242d34e0229dcb7da0032f87e7eb1e0b1e457",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/ErrorTactic/ErrorTactic.lean": {
       "action": "omit",
       "blob": "52915cf699a2b4db2f96be46f15a7dd307487771",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/ErrorTactic/expected.exit": {
       "action": "omit",
       "blob": "d00491fd7e5bb6fa28c517a0bb32b8b506539d4d",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/ErrorTactic/facts.json": {
       "action": "omit",
       "blob": "deb60bb5f94f4c0ad75c2265771282b50a137fb9",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/ErrorTactic/lemmas.mmd": {
       "action": "omit",
       "blob": "e244031e7f3983cfaa2ba14a442d730d6fde776d",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/ErrorTactic/proof.mmd": {
       "action": "omit",
       "blob": "15f9e55e1b39580fce40e3e87f25475307a8d236",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/ErrorTactic/report.md": {
       "action": "omit",
       "blob": "f5e0508099b42f886e0e90e4e82d03a146af9b6a",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/InlineSubproof/InlineSubproof.lean": {
       "action": "omit",
       "blob": "39a0179688248143ab04cdce73e6ded5949b2114",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/InlineSubproof/expected.exit": {
       "action": "omit",
       "blob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/InlineSubproof/facts.json": {
       "action": "omit",
       "blob": "9b230ac1e3aa29b09440218e8ecad3bd623e9ab4",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/InlineSubproof/lemmas.mmd": {
       "action": "omit",
       "blob": "c600049829fc2129efb38e3e60ff2fa2cc14c52f",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/InlineSubproof/proof.mmd": {
       "action": "omit",
       "blob": "0d946e8e511e958be866b891c88aa1d4b4e3040d",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/InlineSubproof/report.md": {
       "action": "omit",
       "blob": "fec122e6f7e558b079066f40a0965021a0f81f58",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/Mutual/Mutual.lean": {
       "action": "omit",
       "blob": "7001ece9890ac234a2895da5832b395fc302597f",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/Mutual/expected.exit": {
       "action": "omit",
       "blob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/Mutual/facts.json": {
       "action": "omit",
       "blob": "290e8bdd9d9b353a4894715b93be681f7dbdd505",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/Mutual/lemmas.mmd": {
       "action": "omit",
       "blob": "7008f9d43d5aca2ffcc250d14e9d3eff41566d87",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/Mutual/proof.mmd": {
       "action": "omit",
       "blob": "7c13b49c023cc6d6921f52360d23cdd6ab158015",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/Mutual/report.md": {
       "action": "omit",
       "blob": "0d12a0b2bb3f430640dd1735769dc7722593e18a",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/NativeDecide/NativeDecide.lean": {
       "action": "omit",
       "blob": "48939498bc753e02fee07d134c7a53143c8f51fd",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/NativeDecide/expected.exit": {
       "action": "omit",
       "blob": "d00491fd7e5bb6fa28c517a0bb32b8b506539d4d",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/NativeDecide/facts.json": {
       "action": "omit",
       "blob": "f276503b71b63e46ada1f1146ebc4c138f3f6169",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/NativeDecide/lemmas.mmd": {
       "action": "omit",
       "blob": "b2197571f84ba8ef67ddadd75418ab4befd76eef",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/NativeDecide/proof.mmd": {
       "action": "omit",
       "blob": "cf2e27616325d54a9c68aaa8da244da9b170a96c",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/NativeDecide/report.md": {
       "action": "omit",
       "blob": "b06a585025adcbdd101a474370231123d3957e2d",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/TermMode/TermMode.lean": {
       "action": "omit",
       "blob": "993f94d32200c0d02eedce6315f7835b6a90ae8d",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/TermMode/expected.exit": {
       "action": "omit",
       "blob": "573541ac9702dd3969c9bc859d2b91ec1f7e6e56",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/TermMode/facts.json": {
       "action": "omit",
       "blob": "23a4700dc0e7dec185b9c28c22765ae02ed56c14",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/TermMode/lemmas.mmd": {
       "action": "omit",
       "blob": "048c1146628b298edb4b35fc3322f1cd112d62de",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/TermMode/report.md": {
       "action": "omit",
       "blob": "43d246fc26f2ed2410a1ba6eb40cb623d3adb163",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/WithSorry/WithSorry.lean": {
       "action": "omit",
       "blob": "17e24ee6618ca23651580748531a56dc73cfc122",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/WithSorry/expected.exit": {
       "action": "omit",
       "blob": "d00491fd7e5bb6fa28c517a0bb32b8b506539d4d",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/WithSorry/facts.json": {
       "action": "omit",
       "blob": "0acc4e0fff6a41b44897b5f22e4562988e5525fd",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/WithSorry/lemmas.mmd": {
       "action": "omit",
       "blob": "b1e27da331902985b562c3e0fbda132c0c215f22",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/WithSorry/proof.mmd": {
       "action": "omit",
       "blob": "852f22b748dff3a0309f13f3e20c74bb5d7f2fe7",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-corpus/WithSorry/report.md": {
       "action": "omit",
       "blob": "a0690e7fae65d4f60a23d5d0c3fadb66b046dade",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-deps.test.ts": {
       "action": "omit",
       "blob": "ff2863fa6227245d3b90f94e0b9f70623b7cf51c",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-live.test.ts": {
       "action": "omit",
       "blob": "50080c5531131f9bb337076d87109980bb7b7105",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-render.test.ts": {
       "action": "omit",
       "blob": "a70a5c2336c06f681a88169794e444678f34d3df",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-steps.test.ts": {
       "action": "omit",
       "blob": "01a0f444f1d520335e6625cd2fc72c605fc951cf",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/lean-view.test.ts": {
       "action": "omit",
       "blob": "255c5e77e78867939f3e26bb3135ce25d98178a9",
-      "reason": "statechart dev test suite (node:test files, TLC corpus, Java oracle): needs the fast-check devDependency and Java/TLC, and the repo's root bun test would pick it up; the runtime scripts ship without it"
+      "reason": "upstream's Lean dev tests and corpus (node:test files, Lean sources and goldens); the shipped command does not need them at run time"
     },
     "skills/statechart/scripts/test/messages.test.ts": {
       "action": "omit",

@@ -52,6 +52,5 @@ There is no fuzzy matching. Edits apply in order, each to the output of the prev
    - `R` (renamed): treat as `D` plus `A`.
 4. Set `upstream.commit` to `<new>`.
 5. Run `bun scripts/sync.ts`, then `bun run check`. Commit `vendor/`, `sync/manifest.json`, and `skills/` together.
-6. Run `bun ~/.pi/agent/tests/agents/check-agents.ts`. It reports a new or removed pstack skill against the stage map in pi-agent-config (`docs/stage-map.md`).
 
 Do not refresh all blobs in bulk. A blob changes only after its file was reviewed.

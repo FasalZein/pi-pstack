@@ -321,7 +321,7 @@ const STANDARD_SET: ReadonlySet<string> = new Set(STANDARD_AXIOMS);
 const COMPILER_SET: ReadonlySet<string> = new Set(COMPILER_AXIOMS);
 const NATIVE_AXIOM_RE = /(?:^|\.)_native\.[^.]+\.ax(?:_\d+)?$/;
 
-const STANDARD_CASE_TAGS: { readonly [tag: string]: string } = {
+const STANDARD_CASE_TAGS: { readonly [tag in string]: string } = {
   mp: "Forward",
   mpr: "Reverse",
   inl: "Left case",
