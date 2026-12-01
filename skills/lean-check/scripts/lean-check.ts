@@ -1,12 +1,13 @@
 // lean-check: tie a Lean model and its claims to one pure function of a project. Layout: ../references/layout.md
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  approvalOf, checkManifest, checkSource, compareOutputs, type Command, type Difference, exitCode, hashLines, isLeanVersion,
-  leanExe, type Manifest, moduleOfPath, type Outcome, outputLines, SetupError, shortName, statementHash, type Target,
+  approvalOf, checkManifest, checkSource, checkSources, compareOutputs, type Command, type Difference, duplicateShortNames, exitCode, generateRunner,
+  hashLines, isLeanVersion, leanExe, type Manifest, moduleOfPath, type Outcome, outputLines, pathOfModule, SetupError, shortName,
+  statementHash, type Target,
 } from "./core.ts";
 
 const LEAN_VERSION = "4.34.1";
@@ -52,9 +53,23 @@ function targetOf(m: Manifest, name: string | undefined, op: string): Target {
   return t;
 }
 
-/** Runs a command; a missing command, a signal or a non-zero exit stops the tool. */
-function run(cmd: Command, who: string, input?: string, cwd = root): string {
-  const res = spawnSync(cmd[0], cmd.slice(1), { cwd, input: input ?? "", encoding: "utf8", maxBuffer: 1 << 30 });
+/**
+ * Runs a command; a missing command, a signal or a non-zero exit stops the tool.
+ * The input goes to the command as a regular file: with spawnSync's `input` (a pipe), a command that reads
+ * stdin with readFileSync(0) hung now and then (macOS, Node 24, about 1 in 80 runs under load).
+ */
+function run(cmd: Command, who: string, input = "", cwd = root): string {
+  const dir = fsDo("make temporary folder", tmpdir(), () => fs.mkdtempSync(join(tmpdir(), "lean-check-input-")));
+  const file = join(dir, "input");
+  fsDo("write command input", file, () => fs.writeFileSync(file, input));
+  const fd = fsDo("open command input", file, () => fs.openSync(file, "r"));
+  let res: SpawnSyncReturns<string>;
+  try {
+    res = spawnSync(cmd[0], cmd.slice(1), { cwd, stdio: [fd, "pipe", "pipe"], encoding: "utf8", maxBuffer: 1 << 30 });
+  } finally {
+    fs.closeSync(fd);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
   if (res.error) {
     const code = (res.error as NodeJS.ErrnoException).code;
     throw new SetupError(code === "ENOENT" ? `run ${who}: command not found: ${cmd[0]}` : `run ${who}: ${res.error.message}`);
@@ -87,14 +102,27 @@ function lakeBuild(targets: string[], label: string): Item {
   return ok(label);
 }
 
-type Runner = { module: string; bin: string };
+type Runner = { module: string; file: string };
 function runnerOf(t: Target): Runner {
   const lakefile = join(leanDir, "lakefile.toml");
   if (!fs.existsSync(lakefile)) throw new SetupError(`find model runner: lean-check/lean/lakefile.toml not found (lean-check reads lakefile.toml only)`);
+  if (fs.existsSync(join(leanDir, "lakefile.lean"))) throw new SetupError(`find model runner: lean-check/lean/lakefile.lean exists; lean-check reads lakefile.toml only, so remove lakefile.lean`);
   const exe = leanExe(readText("read lakefile", lakefile), t.model.runner);
   if (!exe) throw new SetupError(`find model runner: no [[lean_exe]] named ${JSON.stringify(t.model.runner)} with a root in lean-check/lean/lakefile.toml`);
-  return { module: exe.root, bin: join(leanDir, ".lake", "build", "bin", exe.exeName) };
+  return { module: exe.root, file: pathOfModule(exe.root) };
 }
+
+/** The runner lean-check generates for a target, and whether the file on disk is exactly that. */
+function runnerState(name: string, t: Target): { runner: Runner; text: string; same: boolean } {
+  const runner = runnerOf(t);
+  const text = generateRunner(name, t);
+  const p = join(root, runner.file);
+  return { runner, text, same: fs.existsSync(p) && readText("read runner", p) === text };
+}
+
+/** Runs the model runner through lake, which builds it first and knows where the build folder is. */
+const runModel = (name: string, t: Target, args: string[], stdin: string, who: string) =>
+  outputLines(run(["lake", "exe", t.model.runner, ...args], `${name} ${who}`, stdin, leanDir));
 
 /** Builds the model runner itself, so that compare never runs a stale binary. */
 function buildRunner(name: string, t: Target): Item {
@@ -107,8 +135,8 @@ type LeanTheorem = {
   mentionsModel?: boolean; witness?: ({ needed: false } | ({ needed: true } & Companion)); rejects?: Companion & { wrong: string[] };
 };
 type Facts = {
-  theorems: LeanTheorem[]; wrongFunctions: string[];
-  runner: { mainInModule: boolean; reachesModel: boolean }; unsafe: { name: string; kind: string }[];
+  theorems: LeanTheorem[]; wrongFunctions: string[]; wrongMissing: string[]; unsafe: { name: string; kind: string }[];
+  axioms: { name: string; axioms: string[] }[]; json: string[];
 };
 
 function specModule(t: Target): string {
@@ -124,14 +152,23 @@ function inspect(name: string, t: Target): Facts | Item {
   const b = lakeBuild([spec, t.model.wrongModule, runner.module, t.model.runner], `${name}: spec, wrong versions and runner build`);
   if (b.outcome !== "ok") return b;
   if (!fs.existsSync(inspector)) throw new SetupError(`inspect: ${inspector} not found`);
-  const out = run(["lake", "env", "lean", "--run", inspector, spec, runner.module, t.model.wrongModule, t.model.function], `${name} Inspect.lean`, "", leanDir);
+  const mapped = Object.values(t.wrong).map((w) => w.lean);
+  const out = run(["lake", "env", "lean", "--run", inspector, spec, runner.module, t.model.wrongModule, t.model.function, ...mapped], `${name} Inspect.lean`, "", leanDir);
+  let facts: Facts & { format?: string; initializers?: string[] };
   try {
-    const facts = JSON.parse(out.trim().split("\n").pop() ?? "") as Facts & { format?: string };
-    if (facts.format !== "lean-check-inspect" || !Array.isArray(facts.theorems)) throw new Error("not lean-check-inspect output");
-    return facts;
+    facts = JSON.parse(out.trim().split("\n").pop() ?? "");
+    if (facts.format !== "lean-check-inspect" || !Array.isArray(facts.initializers)) throw new Error("not lean-check-inspect output");
+    if (facts.initializers.length === 0 && (!Array.isArray(facts.theorems) || !Array.isArray(facts.axioms) || !Array.isArray(facts.json)))
+      throw new Error("theorems, axioms or json missing");
   } catch (e) {
     throw new SetupError(`inspect ${name}: Inspect.lean printed no valid JSON (${(e as Error).message}): ${out.slice(0, 300)}`);
   }
+  // An initializer runs in the runner before main, and in Inspect too, so Inspect stopped before running any.
+  if (facts.initializers.length > 0)
+    return finding(`${name}: ${facts.initializers.join(", ")} ${facts.initializers.length === 1 ? "is an initialize declaration" : "are initialize declarations"} outside the Lean toolchain; the runner would run it before main (remove it)`);
+  const dup = duplicateShortNames(claimsOf(facts).map((c) => c.name));
+  if (dup.length > 0) throw new SetupError(`inspect ${name}: claims share the short name ${dup.join(", ")}; approvals are keyed by short name, so rename one`);
+  return facts;
 }
 const isFacts = (x: Facts | Item): x is Facts => "theorems" in x;
 
@@ -155,7 +192,8 @@ function showDiffs(diffs: Difference[], realLabel: string): string {
 }
 
 function compare(name: string, t: Target): Item[] {
-  const runner = runnerOf(t);
+  const rs = runnerState(name, t);
+  if (!rs.same) return [finding(`${name}: ${rs.runner.file} is not the generated runner (run lean-check runner ${name}; edit the model, not the runner)`)];
   const built = buildRunner(name, t);
   if (built.outcome !== "ok") return [built];
   const inputs = outputLines(run(t.generator, `${name} generator`));
@@ -164,18 +202,23 @@ function compare(name: string, t: Target): Item[] {
     try { JSON.parse(line); } catch { throw new SetupError(`${name} generator: line ${i + 1} is not JSON: ${JSON.stringify(line.slice(0, 200))}`); }
   }
   const stdin = `${inputs.join("\n")}\n`;
-  const modelLines = outputLines(run([runner.bin], `${name} model runner ${t.model.runner}`, stdin));
+  const modelLines = runModel(name, t, [], stdin, `model runner ${t.model.runner}`);
   const realLines = outputLines(run(t.real, `${name} real code`, stdin));
   const items: Item[] = [];
   const diffs = compareOutputs(inputs, realLines, modelLines, `${name} real code`, `${name} model`);
   items.push(diffs.length === 0
     ? ok(`compare: ${inputs.length} cases, no difference`)
     : finding(`${name}: model and real code differ on ${diffs.length} of ${inputs.length} cases\n${showDiffs(diffs, "real")}`));
-  for (const [wname, cmd] of Object.entries(t.wrong)) {
-    const wrongLines = outputLines(run(cmd, `${name} wrong version ${wname}`, stdin));
+  for (const [wname, w] of Object.entries(t.wrong)) {
+    const wrongLines = outputLines(run(w.real, `${name} wrong version ${wname}`, stdin));
+    const leanLines = runModel(name, t, [wname], stdin, `wrong version ${wname} in Lean (${w.lean})`);
+    const agree = compareOutputs(inputs, wrongLines, leanLines, `${name} wrong version ${wname}`, `${name} wrong version ${wname} in Lean`);
+    items.push(agree.length === 0
+      ? ok(`wrong version ${wname}: real command and ${shortName(w.lean)} agree on ${inputs.length} cases`)
+      : finding(`${name}: wrong version ${wname}: real command and Lean function ${w.lean} differ on ${agree.length} of ${inputs.length} cases\n${showDiffs(agree, "real wrong")}`));
     const wd = compareOutputs(inputs, wrongLines, modelLines, `${name} wrong version ${wname}`, `${name} model`);
     items.push(wd.length > 0
-      ? ok(`wrong version ${wname}: ${wd.length} of ${inputs.length} cases differ`)
+      ? ok(`wrong version ${wname}: ${wd.length} of ${inputs.length} cases differ from the model`)
       : finding(`${name}: wrong version ${wname} survived: no case tells it from the model`));
   }
   return items;
@@ -205,16 +248,15 @@ function factItems(name: string, t: Target, f: Facts): Item[] {
     else items.push(ok(`companion ${shortName(w.name)} states the derived witness`));
     const r = c.rejects;
     if (!r || !r.present) items.push(finding(`${name}: claim ${s} has no companion ${s}_rejects (expected: ${r?.expected ?? "¬ claim with a Wrong function"})`));
-    else if (!r.matches) items.push(finding(`${name}: companion ${shortName(r.name)} is not "not ${s}" with ${model} replaced by a function of ${t.model.wrongModule}; expected for example: ${r.expected}`));
+    else if (!r.matches) items.push(finding(`${name}: companion ${shortName(r.name)} is not "not ${s}" with ${model} replaced by a Lean function of a wrong version in the manifest; expected for example: ${r.expected}`));
     else items.push(ok(`companion ${shortName(r.name)} rejects ${r.wrong.join(", ")}`));
   }
   const present = new Set(claims.map((c) => shortName(c.name)));
   for (const k of Object.keys(t.approved)) if (!present.has(k)) items.push(finding(`${name}: approved claim ${k} is gone`));
-  if (f.wrongFunctions.length === 0) items.push(finding(`${name}: ${t.model.wrongModule} defines no wrong function`));
-  if (!f.runner.mainInModule) items.push(finding(`${name}: the runner's module defines no main`));
-  else if (!f.runner.reachesModel) items.push(finding(`${name}: the runner's main does not reach the model function ${model}`));
-  else items.push(ok(`runner ${t.model.runner} reaches ${model}`));
+  for (const w of f.wrongMissing) items.push(finding(`${name}: wrong function ${w} named in the manifest is not a definition of ${t.model.wrongModule}`));
   for (const u of f.unsafe) items.push(finding(`${name}: ${u.name} is ${u.kind}, and the runner or a claim reaches it`));
+  for (const a of f.axioms) items.push(finding(`${name}: theorem ${shortName(a.name)} depends on ${a.axioms.join(", ")} (only propext, Classical.choice and Quot.sound are allowed)`));
+  for (const j of f.json) items.push(finding(`${name}: runner JSON: ${j}`));
   return items;
 }
 
@@ -286,7 +328,7 @@ function check(m: Manifest): number {
     if (isFacts(f)) {
       items.push(...compare(name, t), ...factItems(name, t, f), ...audit(name, t, f));
     } else {
-      items.push(f, finding(`${name}: Lean did not build, so compare, statements and audit did not run`));
+      items.push(f, finding(`${name}: Lean did not build or Inspect stopped, so compare, statements and audit did not run`));
     }
     printItems(items);
     all.push(...items);
@@ -301,7 +343,7 @@ function factsOrStop(name: string, t: Target, op: string): Facts {
   return f;
 }
 
-const USAGE = `usage: lean-check pin TARGET | drift | compare TARGET | statements TARGET [--json] | approve TARGET THEOREM --by NAME | audit TARGET | check
+const USAGE = `usage: lean-check pin TARGET | drift | runner TARGET | compare TARGET | statements TARGET [--json] | approve TARGET THEOREM --by NAME | audit TARGET | check
 Run from the project root, which holds lean-check/manifest.json.`;
 
 function main(argv: string[]): number {
@@ -336,10 +378,18 @@ function main(argv: string[]): number {
     }
     case "drift": {
       args(0);
-      const m = loadManifest();
-      const items = Object.entries(m.targets).map(([n, t]) => drift(n, t));
+      // Only the sources: drift runs right after step 1, before the rest of the manifest exists.
+      const items = Object.entries(checkSources(loadRaw())).map(([n, source]) => drift(n, { source }));
       printItems(items);
       return finish(items, "drift");
+    }
+    case "runner": {
+      const { pos: [name] } = args(1);
+      const t = targetOf(loadManifest(), name, "runner");
+      const rs = runnerState(name, t);
+      writeText("write runner", join(root, rs.runner.file), rs.text);
+      console.log(`wrote ${rs.runner.file}: runs ${t.model.function} and ${Object.keys(t.wrong).length} wrong version(s)`);
+      return 0;
     }
     case "compare": {
       const { pos: [name] } = args(1);

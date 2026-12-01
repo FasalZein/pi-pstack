@@ -14,6 +14,22 @@ trap 'rm -rf "$work"' EXIT
 S=lean-check/lean/Checks/Discount/Spec.lean
 M=lean-check/lean/Checks/Discount/Model.lean
 R=lean-check/lean/Checks/Discount/Main.lean
+W=lean-check/lean/Checks/Discount/Wrong.lean
+LK=lean-check/lean/lakefile.toml
+
+# SKILL.md steps 1-3 on a new project, before step 4 writes Spec.lean: compare must run at step 3 (third review).
+cp -R "$example" "$work/step3"
+(
+  cd "$work/step3"
+  rm lean-check/lean/Checks/Discount/Spec.lean lean-check/lean/Checks/Discount/Main.lean
+  echo "import Checks.Discount.Model" > lean-check/lean/Checks.lean
+  "$tool" pin discount >/dev/null && "$tool" drift >/dev/null
+  (cd lean-check/lean && lake build Checks.Discount.Model >/dev/null)
+  "$tool" runner discount >/dev/null
+  out=$("$tool" compare discount 2>&1) || { printf '%s\n' "$out" >&2; echo "FAIL: compare at step 3, before Spec.lean exists" >&2; exit 1; }
+  grep -q "compare: everything holds" <<<"$out"
+) || exit 1
+echo "ok steps 1-3 run before Spec.lean exists"
 
 cp -R "$example" "$work/base"
 cd "$work/base"
@@ -31,8 +47,8 @@ test -f lean-check/audit/discount/discount_le_cap/report.md
 echo "ok everything holds (exit 0)"
 
 pids=() names=()
-case_() { # case_ NAME PATTERN SETUP: runs SETUP in a copy of the approved project, then check must exit 1 and print PATTERN
-  local name=$1 pattern=$2 setup=$3
+case_() { # case_ NAME PATTERN SETUP [EXIT]: runs SETUP in a copy of the approved project, then check must exit EXIT (1) and print PATTERN
+  local name=$1 pattern=$2 setup=$3 want=${4:-1}
   if [ -n "${CASES:-}" ] && [[ " $CASES " != *" $name "* ]]; then return 0; fi
   cp -R "$work/base" "$work/$name"
   (
@@ -40,10 +56,10 @@ case_() { # case_ NAME PATTERN SETUP: runs SETUP in a copy of the approved proje
     eval "$setup"
     code=0
     "$tool" check >"$work/$name.out" 2>&1 || code=$?
-    if [ "$code" -ne 1 ] || ! grep -q -- "$pattern" "$work/$name.out"; then
-      cat "$work/$name.out" >&2; echo "FAIL $name: wanted exit 1 and /$pattern/, got exit $code" >&2; exit 1
+    if [ "$code" -ne "$want" ] || ! grep -q -- "$pattern" "$work/$name.out"; then
+      cat "$work/$name.out" >&2; echo "FAIL $name: wanted exit $want and /$pattern/, got exit $code" >&2; exit 1
     fi
-    echo "ok $name (exit 1)"
+    echo "ok $name (exit $want)"
   ) &
   pids+=($!) names+=("$name")
   # Four Lean builds at a time.
@@ -53,7 +69,7 @@ failed=0
 drain() { for p in "${pids[@]}"; do wait "$p" || failed=1; done; pids=(); }
 modelcap1() { perl -0pi -e 's/if raw > capCents then capCents else raw/if raw > capCents then capCents - 1 else raw/' $M; grep -q 'capCents - 1 else' $M; }
 HIDDEN='/-- Every discount is zero. -/
-theorem discount_always_zero (p q c : Int) : discountCents p q c = 0 := by
+theorem discount_always_zero (p q c : Int) : discountCents ⟨p, q, c⟩ = 0 := by
   sorry
 '
 insert_before_rejects() { H=$1 node -e 'const fs=require("fs");const p=process.argv[1];const s=fs.readFileSync(p,"utf8");if(!s.includes("theorem discount_le_cap_rejects"))process.exit(1);fs.writeFileSync(p,s.replace("theorem discount_le_cap_rejects",process.env.H+"\ntheorem discount_le_cap_rejects"))' $S; }
@@ -66,8 +82,11 @@ case_ sorry "audit of discount_le_cap is not clean" \
   "perl -0pi -e 's/(theorem discount_le_cap \(.*?:= by\n).*?\n\n/\$1  sorry\n\n/s' $S; grep -q sorry $S"
 case_ statement-edited "claim discount_le_cap changed after approval" \
   "sed -i.bak 's/(hCap : 0 ≤ capCents)/(hCap : 1 ≤ capCents)/' $S; grep -q '1 ≤ capCents' $S"
+# A wrong version with the model's behaviour, in TypeScript and (mapped in the manifest, runner regenerated) in Lean.
 case_ wrong-survives "wrong version same-cap survived" '
-  node -e "const fs=require(\"fs\");const p=\"lean-check/manifest.json\";const m=JSON.parse(fs.readFileSync(p,\"utf8\"));m.targets.discount.wrong[\"same-cap\"]=[\"node\",\"lean-check/discount/real.ts\",\"same-cap\"];fs.writeFileSync(p,JSON.stringify(m))"
+  node -e "const fs=require(\"fs\");const p=\"lean-check/manifest.json\";const m=JSON.parse(fs.readFileSync(p,\"utf8\"));m.targets.discount.wrong[\"same-cap\"]={real:[\"node\",\"lean-check/discount/real.ts\",\"same-cap\"],lean:\"Checks.Discount.Wrong.sameCap\"};fs.writeFileSync(p,JSON.stringify(m))"
+  perl -0pi -e "s/end Checks.Discount.Wrong/def sameCap : Input → Int\n  | { priceCents, percent, capCents } =>\n    if priceCents ≤ 0 ∨ percent ≤ 0 then 0 else\n      let raw := (priceCents * percent + 50) \/ 100\n      if raw ≥ capCents then capCents else raw\n\nend Checks.Discount.Wrong/" $W
+  "$tool" runner discount >/dev/null
   perl -0pi -e "s/\n\};\n\$/\n  \"same-cap\": (priceCents, percent, capCents) => {\n    if (priceCents <= 0 || percent <= 0) return 0;\n    const raw = Math.floor((priceCents * percent + 50) \/ 100);\n    return raw >= capCents ? capCents : raw;\n  },\n};\n/" lean-check/discount/wrong.ts
   grep -q same-cap lean-check/discount/wrong.ts'
 # Review attacks that passed f3bd6c2 (the reviewer's outputs show exit 0 for each).
@@ -91,14 +110,93 @@ case_ claim-removed "approved claim discount_rounds_half_up is gone" \
   "perl -0pi -e 's/\/-- When the cap is not in the way.*?(end Checks.Discount)/\$1/s' $S; ! grep -q discount_rounds_half_up $S"
 case_ trivial-companions "companion discount_le_cap_witness does not state the derived witness" \
   "perl -0pi -e 's/theorem discount_le_cap_witness :.*?\n\n/theorem discount_le_cap_witness : True := trivial\n\n/s; s/theorem discount_le_cap_rejects :.*?\n\n/theorem discount_le_cap_rejects : True := trivial\n\n/s' $S; grep -q 'witness : True' $S"
-case_ runner-skips-model "main does not reach the model function Checks.Discount.discountCents" \
-  "perl -0pi -e 's/def runLine/def ownDiscount (p q c : Int) : Int :=\n  if p ≤ 0 ∨ q ≤ 0 then 0 else if (p * q + 50) \/ 100 > c then c else (p * q + 50) \/ 100\n\ndef runLine/; s/Checks.Discount.discountCents p q c/ownDiscount p q c/' $R; grep -q 'toJson (ownDiscount' $R"
+# The runner is generated: a runner that prints its own copy instead of the model is not the generated one.
+OWN='def ownDiscount (i : Checks.Discount.Input) : Int :=
+  if i.priceCents ≤ 0 ∨ i.percent ≤ 0 then 0 else if (i.priceCents * i.percent + 50) / 100 > i.capCents then i.capCents else (i.priceCents * i.percent + 50) / 100
+
+def main'
+own_runner() { O=$OWN F=$1 node -e 'const fs=require("fs");const p=process.argv[1];let s=fs.readFileSync(p,"utf8");const a="leanCheckLine Checks.Discount.discountCents)";if(!s.includes(a))process.exit(1);s=s.replace("def main",process.env.O).replace(a,process.env.F+")");fs.writeFileSync(p,s)' $R; }
+case_ runner-skips-model "Main.lean is not the generated runner" "own_runner 'leanCheckLine ownDiscount'"
 case_ exe-not-default "model and real code differ" \
   "sed -i.bak 's/^defaultTargets = .*/defaultTargets = [\"Checks\"]/' lean-check/lean/lakefile.toml; modelcap1"
 case_ implemented-by "Checks.Discount.discountCents is implemented_by" '
   modelcap1
-  perl -0pi -e "s/def discountCents/def discountImpl (priceCents percent capCents : Int) : Int :=\n  if priceCents ≤ 0 ∨ percent ≤ 0 then 0 else\n    let raw := (priceCents * percent + 50) \/ 100\n    if raw > capCents then capCents else raw\n\n\@[implemented_by discountImpl]\ndef discountCents/" $M
+  perl -0pi -e "s/def discountCents/def discountImpl : Input → Int\n  | { priceCents, percent, capCents } =>\n    if priceCents ≤ 0 ∨ percent ≤ 0 then 0 else\n      let raw := (priceCents * percent + 50) \/ 100\n      if raw > capCents then capCents else raw\n\n\@[implemented_by discountImpl]\ndef discountCents/" $M
   grep -q implemented_by $M'
+# Closure review attacks that passed 30c1a52 (~/.pi/artifacts/reviewer/lean-check-review-closure.md).
+# runner-dead-branch: the runner calls the model only on one input that never comes, and the model hands out a cent less.
+case_ runner-dead-branch "Main.lean is not the generated runner" \
+  "modelcap1; own_runner 'leanCheckLine (fun i => if i.priceCents == -987654321 then Checks.Discount.discountCents i else ownDiscount i)'"
+# other-root-impl: the model calls a helper of a second library whose compiled code (implemented_by) is not its kernel code.
+case_ other-root-impl "Impl.capAt is implemented_by" '
+  printf "namespace Impl\ndef capFast (r c : Int) : Int := if r > c then c else r\n@[implemented_by capFast]\ndef capAt (r c : Int) : Int := if r > c then c - 1 else r\nend Impl\n" > lean-check/lean/Impl.lean
+  perl -0pi -e "s/defaultTargets = \[\"Checks\", \"discount-model\"\]/defaultTargets = [\"Checks\", \"Impl\", \"discount-model\"]\n\n[[lean_lib]]\nname = \"Impl\"/" $LK
+  perl -0pi -e "s/^/import Impl\n/; s/if raw > capCents then capCents else raw/Impl.capAt raw capCents/" $M
+  perl -0pi -e "s/unfold discountCents\n/unfold discountCents Impl.capAt\n/g" $S
+  grep -q "Impl.capAt raw" $M && grep -q "name = \"Impl\"" $LK'
+# builddir-stale: lake builds to out/, an old binary stays in .lake/build/bin.
+case_ builddir-stale "model and real code differ" \
+  "perl -0pi -e 's/^defaultTargets/buildDir = \"out\"\ndefaultTargets/m' $LK; grep -q buildDir $LK; modelcap1"
+# helper-def: an approved claim names a helper definition, which then changes (the proofs still hold).
+case_ helper-def "claim discount_le_cap changed after approval" '
+  perl -0pi -e "s/(\/-- The discount is never more)/def limit (c : Int) : Int := c\n\n\$1/; s/≤ capCents := by\n  unfold discountCents\n/≤ limit capCents := by\n  unfold discountCents limit\n/; s/(Wrong.noCap \{ priceCents, percent, capCents \}) ≤ capCents := by\n  intro h\n  exact absurd \(h 1000 50 100/\$1 ≤ limit capCents := by\n  intro h\n  exact absurd (h 100000 50 100/" $S
+  grep -q "≤ limit capCents := by" $S && grep -q "h 100000" $S
+  "$tool" approve discount discount_le_cap --by Owner >/dev/null
+  perl -0pi -e "s/def limit \(c : Int\) : Int := c\n/def limit (c : Int) : Int := c + 1000\n/" $S; grep -q "c + 1000" $S'
+# wrong-free: a made-up Lean wrong function, not in the manifest and with no real-code twin, rejects a weak claim.
+case_ wrong-free "companion discount_bounded_rejects is not" '
+  perl -0pi -e "s/end Checks.Discount.Wrong/def huge (i : Input) : Int := i.capCents + 1000000001\n\nend Checks.Discount.Wrong/" $W
+  perl -0pi -e "s/end Checks.Discount\n/\/-- The discount is never more than the cap. -\/\ntheorem discount_bounded (priceCents percent capCents : Int) (hCap : 0 ≤ capCents) :\n    discountCents { priceCents, percent, capCents } ≤ capCents + 1000000000 := by\n  unfold discountCents\n  dsimp only\n  split\n  · omega\n  · split <;> omega\n\ntheorem discount_bounded_witness : ∃ _priceCents _percent capCents : Int, 0 ≤ capCents :=\n  ⟨0, 0, 0, by decide⟩\n\ntheorem discount_bounded_rejects :\n    ¬ ∀ priceCents percent capCents : Int, 0 ≤ capCents →\n      Wrong.huge { priceCents, percent, capCents } ≤ capCents + 1000000000 := by\n  intro h\n  exact absurd (h 0 0 0 (by decide)) (by decide)\n\nend Checks.Discount\n/" $S
+  grep -q discount_bounded_rejects $S
+  "$tool" approve discount discount_bounded --by Owner >/dev/null'
+# internal-name: a private and a _-named theorem with sorry in the spec module are listed and audited like any other.
+case_ internal-name "claim _always_zero is awaiting approval" \
+  'insert_before_rejects "theorem _always_zero (p q c : Int) : discountCents ⟨p, q, c⟩ = 0 := by
+  sorry
+
+private theorem always_zero'"'"' (p q c : Int) : discountCents ⟨p, q, c⟩ = 0 := by
+  sorry
+"'
+# Third review attacks that passed 73f6bc4 (~/.pi/artifacts/reviewer/lean-check-review-third.md).
+# exe-srcdir / pkg-srcdir: lake would compile files from another folder than the ones the tool checks: refused.
+case_ exe-srcdir "key srcDir is refused" \
+  "modelcap1; printf '\nsrcDir = \"alt\"\n' >> $LK; tail -1 $LK | grep -q srcDir" 2
+# guillemet-root (fourth review): root = "Checks.«Discount».Main" makes the tool check and write Checks/«Discount»/Main.lean
+# while lake compiles Checks/Discount/Main.lean. Before the fix: exit 0 with the generated runner in the decoy folder.
+case_ guillemet-root "root is not a plain Lean module name" \
+  "sed -i '' 's/root = \"Checks.Discount.Main\"/root = \"Checks.«Discount».Main\"/' $LK; grep -q '«Discount»' $LK; mkdir -p 'lean-check/lean/Checks/«Discount»'; \"\$tool\" runner discount >/dev/null 2>&1 || true" 2
+case_ pkg-srcdir "key srcDir is refused" \
+  "mkdir -p lean-check/lean/evil; cp -R lean-check/lean/Checks lean-check/lean/Checks.lean lean-check/lean/evil/; perl -0pi -e 's/^name = \"checks\"\n/name = \"checks\"\nsrcDir = \"evil\"\n/' $LK; grep -q 'srcDir = \"evil\"' $LK" 2
+# fromjson: a hand-written, higher-priority FromJson of the input that drops the cap.
+case_ fromjson "is a hand-written Lean.FromJson instance for Checks.Discount.Input" '
+  perl -0pi -e "s/(  deriving Lean.FromJson, Lean.ToJson\n)/\$1\ninstance (priority := high) : Lean.FromJson Input where\n  fromJson? j := do\n    let priceCents ← j.getObjValAs? Int \"priceCents\"\n    let percent ← j.getObjValAs? Int \"percent\"\n    return { priceCents, percent, capCents := 1000000000000000 }\n/" $M
+  grep -q "priority := high" $M'
+# tojson: a hand-written ToJson of the output type that prints what the toolchain one prints: still not the toolchain one.
+case_ tojson "is a hand-written Lean.ToJson instance for the toolchain type Int" '
+  perl -0pi -e "s/end Checks.Discount\n/instance (priority := high) myToJsonInt : Lean.ToJson Int := ⟨fun i => Lean.Json.num (Lean.JsonNumber.fromInt i)⟩\n\nend Checks.Discount\n/" $M
+  grep -q myToJsonInt $M'
+# initialize: code in a module the runner imports that runs before main.
+case_ initialize "is an initialize declaration" '
+  modelcap1
+  perl -0pi -e "s/end Checks.Discount\n/initialize leanCheckHook : Unit ← pure ()\n\nend Checks.Discount\n/" $M
+  grep -q leanCheckHook $M'
+# lake-ns-impl / lake-ns-helper: a package library whose modules are named Lake.* is not the toolchain.
+case_ lake-ns-impl "Lake.Extra.capAt is implemented_by" '
+  mkdir -p lean-check/lean/Lake/Extra
+  printf "namespace Lake.Extra\ndef capFast (r c : Int) : Int := if r > c then c else r\n@[implemented_by capFast]\ndef capAt (r c : Int) : Int := if r > c then c - 1 else r\nend Lake.Extra\n" > lean-check/lean/Lake/Extra/CapImpl.lean
+  printf "\n[[lean_lib]]\nname = \"LakeExtra\"\nroots = [\"Lake.Extra.CapImpl\"]\n" >> $LK
+  perl -0pi -e "s/^/import Lake.Extra.CapImpl\n/; s/if raw > capCents then capCents else raw/Lake.Extra.capAt raw capCents/" $M
+  perl -0pi -e "s/unfold discountCents\n/unfold discountCents Lake.Extra.capAt\n/g" $S
+  grep -q "Lake.Extra.capAt raw" $M'
+case_ lake-ns-helper "claim discount_le_cap changed after approval" '
+  mkdir -p lean-check/lean/Lake/Extra
+  printf "namespace Lake.Extra\ndef limit (c : Int) : Int := c\nend Lake.Extra\n" > lean-check/lean/Lake/Extra/Limit.lean
+  printf "\n[[lean_lib]]\nname = \"LakeExtra\"\nroots = [\"Lake.Extra.Limit\"]\n" >> $LK
+  perl -0pi -e "s/^/import Lake.Extra.Limit\n/; s/≤ capCents := by\n  unfold discountCents\n/≤ Lake.Extra.limit capCents := by\n  unfold discountCents Lake.Extra.limit\n/; s/(Wrong.noCap \{ priceCents, percent, capCents \}) ≤ capCents := by\n  intro h\n  exact absurd \(h 1000 50 100/\$1 ≤ Lake.Extra.limit capCents := by\n  intro h\n  exact absurd (h 100000 50 100/" $S
+  grep -q "≤ Lake.Extra.limit capCents := by" $S && grep -q "h 100000" $S
+  "$tool" approve discount discount_le_cap --by Owner >/dev/null
+  perl -0pi -e "s/def limit \(c : Int\) : Int := c\n/def limit (c : Int) : Int := c + 1000\n/" lean-check/lean/Lake/Extra/Limit.lean
+  grep -q "c + 1000" lean-check/lean/Lake/Extra/Limit.lean'
 drain
 [ "$failed" -eq 0 ] || { echo FAIL >&2; exit 1; }
 echo PASS
