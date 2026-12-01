@@ -156,7 +156,8 @@ export function checkManifest(raw: unknown): Manifest {
     checkSource(raw, name);
     const x = t as Record<string, unknown>;
     if (typeof x.rule !== "string" || x.rule.trim() === "") bad(`targets.${name}.rule`, x.rule);
-    if (typeof x.spec !== "string" || !x.spec.endsWith(".lean")) bad(`targets.${name}.spec`, x.spec);
+    // The spec's module must be a plain dotted name: with «» quoting, the file the tool reads is not the one lake compiles.
+    if (typeof x.spec !== "string" || !isLeanName(moduleOfPath(x.spec))) bad(`targets.${name}.spec`, x.spec);
     const mo = x.model as Record<string, unknown> | undefined;
     if (!mo || typeof mo !== "object" || Array.isArray(mo)) bad(`targets.${name}.model`, mo);
     if (!isLeanName(mo!.function)) bad(`targets.${name}.model.function`, mo!.function);
@@ -263,6 +264,10 @@ export function parseLakefile(toml: string): Lakefile {
     if (key in table) refuse(n, `key ${key} given twice`);
     const [value, rest] = tomlValue(kv[2], n);
     if (!/^\s*(#.*)?$/.test(rest)) refuse(n, `text after the value of ${key}: ${JSON.stringify(rest)}`);
+    // A root with «» quoting names another file than the path lean-check checks: only plain dotted names.
+    if ((key === "root" || key === "roots") && !(Array.isArray(value) ? value : [value]).every(isLeanName)) {
+      refuse(n, `${key} is not a plain Lean module name: ${JSON.stringify(value)} (lean-check reads only letters, digits, _, ', !, ? and dots)`);
+    }
     table[key] = value;
   });
   return out;

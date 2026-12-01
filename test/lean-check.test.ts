@@ -191,6 +191,9 @@ describe("checkManifest", () => {
       [(m) => (m.targets.t.source.to = 0), /bad targets.t.source/],
       [(m) => (m.targets.t.source.sha256 = "abc"), /bad targets.t.source.sha256/],
       [(m) => (m.targets.t.spec = "S.txt"), /bad targets.t.spec/],
+      // A spec path whose module is not a plain dotted name (fourth review: «» quoting) names another file than lake compiles.
+      [(m) => (m.targets.t.spec = "lean-check/lean/N/«S».lean"), /bad targets.t.spec/],
+      [(m) => (m.targets.t.spec = "N/S.lean"), /bad targets.t.spec/],
       [(m) => (m.targets.t.model = ["x"]), /bad targets.t.model/],
       [(m) => (m.targets.t.model.function = "a b"), /bad targets.t.model.function/],
       [(m) => (m.targets.t.model.runner = "a/b"), /bad targets.t.model.runner/],
@@ -323,6 +326,9 @@ describe("lakefile.toml (leanExe and the keys lean-check reads)", () => {
       ['"name" = "y"', /not a plain key = value line/],
       ['[[lean_exe]]\nname = "n"\nroot = "A" "B"', /text after the value of root/],
       ['[[lean_exe]]\nname = "n"\nname = "o"', /key name given twice/],
+      // Fourth review: a «»-quoted root names another file than the one lean-check checks.
+      ['[[lean_exe]]\nname = "n"\nroot = "A.«B».Main"', /root is not a plain Lean module name/],
+      ['[[lean_lib]]\nname = "L"\nroots = ["A", "«B»"]', /roots is not a plain Lean module name/],
     ];
     for (const [extra, msg] of refused) expect(() => leanExe(base + extra + "\n", "m"), extra).toThrow(msg);
     expect(() => leanExe(`moreLinkArgs = ["-x"]\n${base}`, "m")).toThrow(/line 1: key moreLinkArgs in the package is not read/);

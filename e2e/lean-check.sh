@@ -161,6 +161,10 @@ private theorem always_zero'"'"' (p q c : Int) : discountCents ⟨p, q, c⟩ = 0
 # exe-srcdir / pkg-srcdir: lake would compile files from another folder than the ones the tool checks: refused.
 case_ exe-srcdir "key srcDir is refused" \
   "modelcap1; printf '\nsrcDir = \"alt\"\n' >> $LK; tail -1 $LK | grep -q srcDir" 2
+# guillemet-root (fourth review): root = "Checks.«Discount».Main" makes the tool check and write Checks/«Discount»/Main.lean
+# while lake compiles Checks/Discount/Main.lean. Before the fix: exit 0 with the generated runner in the decoy folder.
+case_ guillemet-root "root is not a plain Lean module name" \
+  "sed -i '' 's/root = \"Checks.Discount.Main\"/root = \"Checks.«Discount».Main\"/' $LK; grep -q '«Discount»' $LK; mkdir -p 'lean-check/lean/Checks/«Discount»'; \"\$tool\" runner discount >/dev/null 2>&1 || true" 2
 case_ pkg-srcdir "key srcDir is refused" \
   "mkdir -p lean-check/lean/evil; cp -R lean-check/lean/Checks lean-check/lean/Checks.lean lean-check/lean/evil/; perl -0pi -e 's/^name = \"checks\"\n/name = \"checks\"\nsrcDir = \"evil\"\n/' $LK; grep -q 'srcDir = \"evil\"' $LK" 2
 # fromjson: a hand-written, higher-priority FromJson of the input that drops the cap.
