@@ -44,6 +44,8 @@ const TRANSFORMED_35 = [
   "arena", "figure-it-out", "how", "interrogate", "maintain-verification-skill",
   "recall", "reflect", "show-me-your-work", "swarm",
 ];
+// Added upstream in cursor/plugins #1324 (pin eb55343): no Cursor primitive, ships as an exact copy.
+const ADDED_EB55343 = ["reframe"];
 // Shipped path under skills/ -> upstream source, for the reviewed transforms only.
 const TRANSFORMED: Record<string, string> = {
   "no-comments/SKILL.md": "skills/no-comments/SKILL.md",
@@ -56,8 +58,12 @@ const TRANSFORMED: Record<string, string> = {
   // The view's rules export (ir.ts, frontends/view.ts) and the label escaping that the overview shares (backends/mermaid.ts).
   ...Object.fromEntries(["pipeline.ts", "worker.ts", "statechart.ts", "ir.ts", "frontends/view.ts", "backends/mermaid.ts"].map((f) => [`statechart/scripts/${f}`, `skills/statechart/scripts/${f}`])),
   "statechart/references/render.md": "skills/statechart/references/render.md",
+  // Lean mode (cursor/plugins #1366): `Readonly<Record<string, V>>` becomes the mapped type `{ readonly [k in string]: V }`,
+  // whose keyof is `string` as upstream's is (an index signature would widen it to `string | number`),
+  // because the Cursor-flag check reads the word `Readonly`.
+  ...Object.fromEntries(["lean/toolchain.ts", "lean/ir.ts", "lean/backends/mermaid.ts"].map((f) => [`statechart/scripts/${f}`, `skills/statechart/scripts/${f}`])),
 };
-const PINNED_COMMIT = "792440e8a560a4a3f63748cdee70491ecd412982";
+const PINNED_COMMIT = "eb55343ae3a4756eb49fee9367d1e870992414b4";
 
 const dirs = (dir: string) =>
   readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort();
@@ -89,12 +95,12 @@ describe("manifest", () => {
 describe("shipped skills", () => {
   const shipped = dirs(skillsDir);
 
-  test("are the plain skills minus collisions, plus the skills added in #19, #34 and #35", () => {
+  test("are the plain skills minus collisions, plus the skills added in #19, #34 and #35, plus reframe", () => {
     const expected = [
       ...PLAIN.filter((s) => !NEVER_SHIP.includes(s)), ...FORMAL_VERIFICATION, ...ADDED_PLAIN, ...PORTED,
-      ...COPIED_35, ...TRANSFORMED_35,
+      ...COPIED_35, ...TRANSFORMED_35, ...ADDED_EB55343,
     ].sort();
-    expect(expected.length).toBe(49);
+    expect(expected.length).toBe(50);
     expect(shipped).toEqual(expected);
   });
 
