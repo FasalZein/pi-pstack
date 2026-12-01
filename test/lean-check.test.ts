@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import fc from "fast-check";
 import {
-  approvalOf, checkManifest, checkSource, checkSources, compareOutputs, exitCode, generateRunner, hashLines, isLeanVersion, jsonEqual, leanExe, type Outcome, outputLines, sha256, statementHash,
+  approvalOf, checkManifest, checkSource, checkSources, compareOutputs, duplicateShortNames, exitCode, generateRunner, hashLines, isLeanName, isLeanVersion, jsonEqual, leanExe,
+  moduleOfPath, type Outcome, outputLines, pathOfModule, sha256, statementHash,
 } from "../skills/lean-check/scripts/core.ts";
 
 const repo = resolve(import.meta.dir, "..");
@@ -221,14 +222,110 @@ describe("generateRunner (the runner lean-check owns)", () => {
   test("main runs the model with no argument and exactly the mapped Lean function for each wrong name, nothing else", () => {
     fc.assert(fc.property(leanName, wrongs, (fn, ws) => {
       const t = { model: { function: fn, runner: "r-model", wrongModule: "N.Wrong" }, wrong: Object.fromEntries(ws.map(([k, l]) => [k, { real: ["x"], lean: l }])) };
-      const text = generateRunner("t", t, "N.Spec");
+      const text = generateRunner("t", t);
       const arms = text.split("\n").filter((l) => l.startsWith("  | "));
       expect(arms[0]).toBe(`  | [] => leanCheckRun (leanCheckLine ${fn})`);
       expect(arms.slice(1, -1)).toEqual(ws.map(([k, l]) => `  | ["${k}"] => leanCheckRun (leanCheckLine ${l})`));
       expect(arms.at(-1)).toMatch(/^  \| _ => do IO.eprintln/);
-      expect(text).toContain("import N.Spec\nimport N.Wrong\n");
-      expect(generateRunner("t", t, "N.Spec")).toBe(text);
+      // Only the wrong module: the runner builds at step 3, before Spec.lean exists (third review, step 3).
+      expect(text).toContain("import Lean.Data.Json\nimport N.Wrong\n\n");
+      expect(text).not.toContain("Spec");
+      expect(generateRunner("t", t)).toBe(text);
     }));
+  });
+  // Third review property list: a name the manifest accepts is written verbatim and calls exactly that function.
+  test("a model or wrong function name either fails checkManifest or is a plain Lean name the runner calls verbatim", () => {
+    const unit = fc.constantFrom("a", "Z", "_", "'", "1", ".", " ", ")", "(", "-", "«", "»", "é", "π", "!", "?", "/");
+    fc.assert(fc.property(fc.string({ unit, minLength: 0, maxLength: 10 }), (fn) => {
+      const m = { format: "lean-check", version: 1, targets: { t: {
+        rule: "r", source: { file: "a.ts", from: 1, to: 2 }, spec: "lean-check/lean/S.lean",
+        model: { function: fn, runner: "f-model", wrongModule: "N.Wrong" }, generator: ["g"], real: ["r"], wrong: { w: { real: ["w"], lean: fn } }, approved: {},
+      } } };
+      let accepted = true;
+      try { checkManifest(m); } catch { accepted = false; }
+      expect(accepted).toBe(isLeanName(fn));
+      if (!accepted) return;
+      // A plain identifier part: a letter or _ first, then letters, digits, _ ' ! ?; parts joined by single dots.
+      expect(fn.split(".").every((p) => /^[\p{L}_][\p{L}\p{N}_'!?]*$/u.test(p))).toBe(true);
+      const text = generateRunner("t", m.targets.t as any);
+      expect(text).toContain(`  | [] => leanCheckRun (leanCheckLine ${fn})\n`);
+      expect(text).toContain(`  | ["w"] => leanCheckRun (leanCheckLine ${fn})\n`);
+    }));
+    for (const bad of ["a)", "x--y", "«a b»", "a..b", ".a", "a.", "1a", "a b"]) expect(isLeanName(bad), bad).toBe(false);
+  });
+});
+
+describe("moduleOfPath and pathOfModule", () => {
+  // Third review property list: the spec path and the module name map back and forth for dotted names.
+  test("moduleOfPath(pathOfModule(m)) is m for every dotted module name", () => {
+    const part = fc.stringMatching(/^[A-Za-z_][A-Za-z0-9_']{0,5}$/);
+    fc.assert(fc.property(fc.array(part, { minLength: 1, maxLength: 5 }), (parts) => {
+      const m = parts.join(".");
+      expect(moduleOfPath(pathOfModule(m))).toBe(m);
+    }));
+    expect(moduleOfPath("src/A.lean")).toBeUndefined();
+    expect(moduleOfPath("lean-check/lean/A.txt")).toBeUndefined();
+  });
+});
+
+describe("duplicateShortNames (approvals are keyed by short name)", () => {
+  // Third review: A.foo and B.foo would share one approval record, so such claims are refused.
+  test("returns exactly the short names that more than one claim has", () => {
+    const name = fc.tuple(fc.constantFrom("A", "B", "A.C"), fc.constantFrom("foo", "bar", "baz")).map(([ns, s]) => `${ns}.${s}`);
+    fc.assert(fc.property(fc.array(name, { maxLength: 8 }), (names) => {
+      const count = (s: string) => names.filter((n) => n.split(".").pop() === s).length;
+      const expected = ["foo", "bar", "baz"].filter((s) => count(s) > 1).sort();
+      expect(duplicateShortNames(names).sort()).toEqual(expected);
+    }));
+  });
+});
+
+describe("lakefile.toml (leanExe and the keys lean-check reads)", () => {
+  // Third review property list: leanExe returns the root lake builds, for every quoting, spacing and comment form of the
+  // subset; srcDir, unknown keys and TOML forms outside the subset are refused (exit 2) instead of guessed.
+  const ident = fc.stringMatching(/^[A-Za-z][A-Za-z0-9_-]{0,6}$/);
+  const modName = fc.array(fc.stringMatching(/^[A-Z][a-z]{0,4}$/), { minLength: 1, maxLength: 3 }).map((p) => p.join("."));
+  const quote = (v: string, single: boolean) => (single ? `'${v}'` : JSON.stringify(v));
+  const exeArb = fc.record({ name: ident, root: modName, exeName: fc.option(ident, { nil: undefined }), single: fc.boolean(), spaced: fc.boolean(), comment: fc.boolean() });
+  const render = (pkg: string, exes: { name: string; root: string; exeName?: string; single: boolean; spaced: boolean; comment: boolean }[]) =>
+    [`name = ${JSON.stringify(pkg)}`, 'defaultTargets = ["Checks", \'x\']', "", "[[lean_lib]]", 'name = "Checks"', "roots = ['Checks']",
+      ...exes.flatMap((e) => [
+        "", e.spaced ? "[[ lean_exe ]]" : "[[lean_exe]]", `name = ${quote(e.name, e.single)}`, ...(e.comment ? ["# a comment"] : []),
+        `root${e.spaced ? "   =   " : " = "}${quote(e.root, !e.single)}${e.comment ? "  # the runner" : ""}`,
+        ...(e.exeName ? [`exeName = ${quote(e.exeName, e.single)}`] : []),
+      ])].join("\n") + "\n";
+  test("leanExe returns the root and exe name of the first [[lean_exe]] with that name, in every form of the subset", () => {
+    fc.assert(fc.property(ident, fc.array(exeArb, { maxLength: 4 }), ident, (pkg, exes, probe) => {
+      const toml = render(pkg, exes);
+      for (const name of [...exes.map((e) => e.name), probe]) {
+        const e = exes.find((x) => x.name === name);
+        expect(leanExe(toml, name)).toEqual(e ? { root: e.root, exeName: e.exeName ?? e.name } : undefined);
+      }
+    }));
+  });
+  test("srcDir anywhere, an unknown key or table, and TOML forms outside the subset are refused, naming the line", () => {
+    const base = 'name = "checks"\ndefaultTargets = ["Checks"]\n\n[[lean_lib]]\nname = "Checks"\n\n[[lean_exe]]\nname = "m"\nroot = "Checks.Main"\n';
+    expect(leanExe(base, "m")).toEqual({ root: "Checks.Main", exeName: "m" });
+    const lines = base.split("\n");
+    fc.assert(fc.property(fc.integer({ min: 1, max: lines.length - 1 }), fc.constantFrom('"alt"', "'alt'", '"."'), (at, v) => {
+      const toml = [...lines.slice(0, at), `srcDir = ${v}`, ...lines.slice(at)].join("\n");
+      expect(() => leanExe(toml, "m")).toThrow(/key srcDir is refused/);
+    }));
+    const refused: [string, RegExp][] = [
+      ['moreLinkArgs = ["-x"]', /line 10: key moreLinkArgs in \[\[lean_exe\]\] is not read/],
+      ['[[lean_exe]]\nname = "m2"\nroot = "A"\nsupportInterpreter = true', /key supportInterpreter in \[\[lean_exe\]\] is not read/],
+      ['[[require]]\nname = "mathlib"', /table \[\[require\]\] is not read/],
+      ["[leanOptions]\nautoImplicit = false", /table \[leanOptions\] is not read/],
+      ['x = """\n[[lean_exe]]\nname = "m"\nroot = "Evil"\n"""', /multi-line strings are not read/],
+      ["[[lean_lib]]\nname = 'L'\nroots = '''A'''", /multi-line strings are not read/],
+      ['[[lean_exe]]\nname = "n"\nroot = { a = 1 }', /value not read/],
+      ['lean_exe.root = "Evil"', /not a plain key = value line/],
+      ['"name" = "y"', /not a plain key = value line/],
+      ['[[lean_exe]]\nname = "n"\nroot = "A" "B"', /text after the value of root/],
+      ['[[lean_exe]]\nname = "n"\nname = "o"', /key name given twice/],
+    ];
+    for (const [extra, msg] of refused) expect(() => leanExe(base + extra + "\n", "m"), extra).toThrow(msg);
+    expect(() => leanExe(`moreLinkArgs = ["-x"]\n${base}`, "m")).toThrow(/line 1: key moreLinkArgs in the package is not read/);
   });
 });
 
@@ -237,8 +334,8 @@ describe("generateRunner (the runner lean-check owns)", () => {
 // in the shape Inspect.lean prints for a real claim with a derived, matching companion (no `True` companions).
 
 const claimFacts = () => ({
-  format: "lean-check-inspect", version: 2, wrongFunctions: ["N.Wrong.triple"], wrongMissing: [] as string[],
-  unsafe: [] as { name: string; kind: string }[],
+  format: "lean-check-inspect", version: 3, wrongFunctions: ["N.Wrong.triple"], wrongMissing: [] as string[],
+  unsafe: [] as { name: string; kind: string }[], initializers: [] as string[], axioms: [] as { name: string; axioms: string[] }[], json: [] as string[],
   theorems: [
     { name: "N.f_doubles", line: 2, doc: "f doubles.", claim: true, mentionsModel: true,
       statement: "∀ (x : Int), 0 ≤ x → N.f x = x + x",
@@ -402,6 +499,11 @@ describe("check (end to end with stand-ins)", () => {
     // A wrong version's Lean function must print what its real-code command prints (repair: wrong-free).
     ["Lean wrong version differs from its real command", (p) => p.write("lean-check/lean/factor-triple", "4"), /wrong version triple: real command and Lean function N.Wrong.triple differ on 6 of 7 cases/],
     ["mapped wrong function not in the wrong module", (p) => p.facts((x) => x.wrongMissing.push("N.Other.triple")), /wrong function N.Other.triple named in the manifest is not a definition of N.Wrong/],
+    // Third review: proofs are judged on the compiled environment, the runner's JSON instances must be the derived or
+    // toolchain ones, and an initializer outside the toolchain stops Inspect before it runs.
+    ["axiom", (p) => p.facts((x) => x.axioms.push({ name: "N.f_doubles", axioms: ["sorryAx"] })), /theorem f_doubles depends on sorryAx/],
+    ["runner JSON instance", (p) => p.facts((x) => x.json.push("N.instFromJsonIn is a hand-written Lean.FromJson instance for N.In")), /runner JSON: N.instFromJsonIn is a hand-written/],
+    ["initializer", (p) => p.facts((x) => { x.initializers = ["N.hook"]; }), /N.hook is an initialize declaration/],
     ["implemented_by reached", (p) => p.facts((x) => x.unsafe.push({ name: "N.f", kind: "implemented_by (or partial)" })), /N.f is implemented_by/],
     ["approved claim gone", (p) => p.facts((x) => { x.theorems[0].name = "N.f_other"; }), /approved claim f_doubles is gone/],
     ["failed build", (p) => p.write("lean-check/lean/BUILD_FAIL", ""), /Lean build failed/],
@@ -442,6 +544,13 @@ describe("check (end to end with stand-ins)", () => {
     expect(q.run("pin", "f").code).toBe(0);
     // SKILL.md step 1's done condition: drift names the target unchanged with only rule and source written.
     expect(q.run("drift")).toMatchObject({ code: 0, out: expect.stringContaining("source lines src/f.ts:2-2 unchanged") });
+  });
+
+  test("two claims with the same short name are refused with exit 2 (approvals are keyed by short name)", () => {
+    const p = ready();
+    p.facts((x) => { x.theorems.push({ ...x.theorems[0], name: "M.f_doubles" }); });
+    for (const args of [["check"], ["statements", "f"], ["approve", "f", "f_doubles", "--by", "Owner"]])
+      expect(p.run(...args), args.join(" ")).toMatchObject({ code: 2, out: expect.stringContaining("claims share the short name f_doubles") });
   });
 
   test("a file-system error is exit 2, never 1", () => {

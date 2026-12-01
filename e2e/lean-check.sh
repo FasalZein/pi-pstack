@@ -17,6 +17,20 @@ R=lean-check/lean/Checks/Discount/Main.lean
 W=lean-check/lean/Checks/Discount/Wrong.lean
 LK=lean-check/lean/lakefile.toml
 
+# SKILL.md steps 1-3 on a new project, before step 4 writes Spec.lean: compare must run at step 3 (third review).
+cp -R "$example" "$work/step3"
+(
+  cd "$work/step3"
+  rm lean-check/lean/Checks/Discount/Spec.lean lean-check/lean/Checks/Discount/Main.lean
+  echo "import Checks.Discount.Model" > lean-check/lean/Checks.lean
+  "$tool" pin discount >/dev/null && "$tool" drift >/dev/null
+  (cd lean-check/lean && lake build Checks.Discount.Model >/dev/null)
+  "$tool" runner discount >/dev/null
+  out=$("$tool" compare discount 2>&1) || { printf '%s\n' "$out" >&2; echo "FAIL: compare at step 3, before Spec.lean exists" >&2; exit 1; }
+  grep -q "compare: everything holds" <<<"$out"
+) || exit 1
+echo "ok steps 1-3 run before Spec.lean exists"
+
 cp -R "$example" "$work/base"
 cd "$work/base"
 (cd lean-check/lean && lake build >/dev/null)
@@ -33,8 +47,8 @@ test -f lean-check/audit/discount/discount_le_cap/report.md
 echo "ok everything holds (exit 0)"
 
 pids=() names=()
-case_() { # case_ NAME PATTERN SETUP: runs SETUP in a copy of the approved project, then check must exit 1 and print PATTERN
-  local name=$1 pattern=$2 setup=$3
+case_() { # case_ NAME PATTERN SETUP [EXIT]: runs SETUP in a copy of the approved project, then check must exit EXIT (1) and print PATTERN
+  local name=$1 pattern=$2 setup=$3 want=${4:-1}
   if [ -n "${CASES:-}" ] && [[ " $CASES " != *" $name "* ]]; then return 0; fi
   cp -R "$work/base" "$work/$name"
   (
@@ -42,10 +56,10 @@ case_() { # case_ NAME PATTERN SETUP: runs SETUP in a copy of the approved proje
     eval "$setup"
     code=0
     "$tool" check >"$work/$name.out" 2>&1 || code=$?
-    if [ "$code" -ne 1 ] || ! grep -q -- "$pattern" "$work/$name.out"; then
-      cat "$work/$name.out" >&2; echo "FAIL $name: wanted exit 1 and /$pattern/, got exit $code" >&2; exit 1
+    if [ "$code" -ne "$want" ] || ! grep -q -- "$pattern" "$work/$name.out"; then
+      cat "$work/$name.out" >&2; echo "FAIL $name: wanted exit $want and /$pattern/, got exit $code" >&2; exit 1
     fi
-    echo "ok $name (exit 1)"
+    echo "ok $name (exit $want)"
   ) &
   pids+=($!) names+=("$name")
   # Four Lean builds at a time.
@@ -143,6 +157,42 @@ case_ internal-name "claim _always_zero is awaiting approval" \
 private theorem always_zero'"'"' (p q c : Int) : discountCents ⟨p, q, c⟩ = 0 := by
   sorry
 "'
+# Third review attacks that passed 73f6bc4 (~/.pi/artifacts/reviewer/lean-check-review-third.md).
+# exe-srcdir / pkg-srcdir: lake would compile files from another folder than the ones the tool checks: refused.
+case_ exe-srcdir "key srcDir is refused" \
+  "modelcap1; printf '\nsrcDir = \"alt\"\n' >> $LK; tail -1 $LK | grep -q srcDir" 2
+case_ pkg-srcdir "key srcDir is refused" \
+  "mkdir -p lean-check/lean/evil; cp -R lean-check/lean/Checks lean-check/lean/Checks.lean lean-check/lean/evil/; perl -0pi -e 's/^name = \"checks\"\n/name = \"checks\"\nsrcDir = \"evil\"\n/' $LK; grep -q 'srcDir = \"evil\"' $LK" 2
+# fromjson: a hand-written, higher-priority FromJson of the input that drops the cap.
+case_ fromjson "is a hand-written Lean.FromJson instance for Checks.Discount.Input" '
+  perl -0pi -e "s/(  deriving Lean.FromJson, Lean.ToJson\n)/\$1\ninstance (priority := high) : Lean.FromJson Input where\n  fromJson? j := do\n    let priceCents ← j.getObjValAs? Int \"priceCents\"\n    let percent ← j.getObjValAs? Int \"percent\"\n    return { priceCents, percent, capCents := 1000000000000000 }\n/" $M
+  grep -q "priority := high" $M'
+# tojson: a hand-written ToJson of the output type that prints what the toolchain one prints: still not the toolchain one.
+case_ tojson "is a hand-written Lean.ToJson instance for the toolchain type Int" '
+  perl -0pi -e "s/end Checks.Discount\n/instance (priority := high) myToJsonInt : Lean.ToJson Int := ⟨fun i => Lean.Json.num (Lean.JsonNumber.fromInt i)⟩\n\nend Checks.Discount\n/" $M
+  grep -q myToJsonInt $M'
+# initialize: code in a module the runner imports that runs before main.
+case_ initialize "is an initialize declaration" '
+  modelcap1
+  perl -0pi -e "s/end Checks.Discount\n/initialize leanCheckHook : Unit ← pure ()\n\nend Checks.Discount\n/" $M
+  grep -q leanCheckHook $M'
+# lake-ns-impl / lake-ns-helper: a package library whose modules are named Lake.* is not the toolchain.
+case_ lake-ns-impl "Lake.Extra.capAt is implemented_by" '
+  mkdir -p lean-check/lean/Lake/Extra
+  printf "namespace Lake.Extra\ndef capFast (r c : Int) : Int := if r > c then c else r\n@[implemented_by capFast]\ndef capAt (r c : Int) : Int := if r > c then c - 1 else r\nend Lake.Extra\n" > lean-check/lean/Lake/Extra/CapImpl.lean
+  printf "\n[[lean_lib]]\nname = \"LakeExtra\"\nroots = [\"Lake.Extra.CapImpl\"]\n" >> $LK
+  perl -0pi -e "s/^/import Lake.Extra.CapImpl\n/; s/if raw > capCents then capCents else raw/Lake.Extra.capAt raw capCents/" $M
+  perl -0pi -e "s/unfold discountCents\n/unfold discountCents Lake.Extra.capAt\n/g" $S
+  grep -q "Lake.Extra.capAt raw" $M'
+case_ lake-ns-helper "claim discount_le_cap changed after approval" '
+  mkdir -p lean-check/lean/Lake/Extra
+  printf "namespace Lake.Extra\ndef limit (c : Int) : Int := c\nend Lake.Extra\n" > lean-check/lean/Lake/Extra/Limit.lean
+  printf "\n[[lean_lib]]\nname = \"LakeExtra\"\nroots = [\"Lake.Extra.Limit\"]\n" >> $LK
+  perl -0pi -e "s/^/import Lake.Extra.Limit\n/; s/≤ capCents := by\n  unfold discountCents\n/≤ Lake.Extra.limit capCents := by\n  unfold discountCents Lake.Extra.limit\n/; s/(Wrong.noCap \{ priceCents, percent, capCents \}) ≤ capCents := by\n  intro h\n  exact absurd \(h 1000 50 100/\$1 ≤ Lake.Extra.limit capCents := by\n  intro h\n  exact absurd (h 100000 50 100/" $S
+  grep -q "≤ Lake.Extra.limit capCents := by" $S && grep -q "h 100000" $S
+  "$tool" approve discount discount_le_cap --by Owner >/dev/null
+  perl -0pi -e "s/def limit \(c : Int\) : Int := c\n/def limit (c : Int) : Int := c + 1000\n/" lean-check/lean/Lake/Extra/Limit.lean
+  grep -q "c + 1000" lean-check/lean/Lake/Extra/Limit.lean'
 drain
 [ "$failed" -eq 0 ] || { echo FAIL >&2; exit 1; }
 echo PASS

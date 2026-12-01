@@ -28,6 +28,13 @@ export const shortName = (name: string) => name.split(".").pop() as string;
 /** Statement hash (layout.md): sha256 of the folded sentence, a newline, and the folded fully explicit statement Lean printed. */
 export const statementHash = (sentence: string, explicit: string) => sha256(`${fold(sentence)}\n${fold(explicit)}`);
 
+/** Short names that more than one claim has: approvals are keyed by short name, so such claims are refused. */
+export function duplicateShortNames(names: string[]): string[] {
+  const seen = new Map<string, number>();
+  for (const n of names) seen.set(shortName(n), (seen.get(shortName(n)) ?? 0) + 1);
+  return [...seen].filter(([, c]) => c > 1).map(([k]) => k);
+}
+
 export type ApprovalRecord = { hash: string; by: string; date: string };
 export type Approval = "approved" | "changed" | "awaiting";
 export function approvalOf(name: string, sentence: string, explicit: string, approved: Record<string, ApprovalRecord>): Approval {
@@ -105,7 +112,10 @@ export type Target = {
 export type Manifest = { format: "lean-check"; version: 1; targets: Record<string, Target> };
 
 const isCommand = (v: unknown): v is Command => Array.isArray(v) && v.length > 0 && v.every((s) => typeof s === "string" && s !== "");
-const isLeanName = (v: unknown): v is string => typeof v === "string" && /^[^\s.]+(\.[^\s.]+)*$/.test(v);
+/** A full Lean name of plain identifiers (letters, digits, `_`, `'`, `!`, `?`, not starting with a digit), dot-separated:
+the generated runner writes it verbatim, so a name Lean would read differently never gets there. */
+export const isLeanName = (v: unknown): v is string =>
+  typeof v === "string" && /^[\p{L}_][\p{L}\p{N}_'!?]*(\.[\p{L}_][\p{L}\p{N}_'!?]*)*$/u.test(v);
 const bad = (field: string, value: unknown): never => {
   throw new SetupError(`read lean-check/manifest.json: bad ${field}: ${JSON.stringify(value)}`);
 };
@@ -179,18 +189,90 @@ export function moduleOfPath(rel: string): string | undefined {
   return rel.slice(prefix.length, -".lean".length).split("/").join(".");
 }
 
+type TomlValue = string | boolean | string[];
+type TomlTable = Record<string, TomlValue>;
+export type Lakefile = { package: TomlTable; lean_lib: TomlTable[]; lean_exe: TomlTable[] };
+
+/**
+ * The keys lean-check knows. Every other key, every other table and every TOML form outside this subset is refused: a key
+ * such as `srcDir` moves the files lake compiles away from the paths the tool checks, and guessing would check the wrong file.
+ */
+const LAKE_KEYS: Record<keyof Lakefile, string[]> = {
+  package: ["name", "version", "defaultTargets", "buildDir"],
+  lean_lib: ["name", "roots"],
+  lean_exe: ["name", "root", "exeName"],
+};
+
+const refuse = (line: number, why: string): never => {
+  throw new SetupError(`read lean-check/lean/lakefile.toml: line ${line}: ${why} (lean-check reads only the keys ${Object.entries(LAKE_KEYS).map(([t, ks]) => `${t}: ${ks.join(", ")}`).join("; ")})`);
+};
+
+/** One TOML value of the subset at the start of `s`: a one-line basic or literal string, a boolean, or a one-line array of strings. */
+function tomlValue(s: string, line: number): [TomlValue, string] {
+  const str = (t: string): [string, string] | undefined => {
+    if (t.startsWith('"""') || t.startsWith("'''")) refuse(line, "multi-line strings are not read");
+    let m = t.match(/^'([^'\n]*)'/);
+    if (m) return [m[1], t.slice(m[0].length)];
+    m = t.match(/^"((?:[^"\\\n]|\\["\\bfnrt]|\\u[0-9A-Fa-f]{4})*)"/);
+    if (m) return [JSON.parse(`"${m[1]}"`), t.slice(m[0].length)];
+    return undefined;
+  };
+  const one = str(s);
+  if (one) return one;
+  const b = s.match(/^(true|false)(?![\w-])/);
+  if (b) return [b[1] === "true", s.slice(b[0].length)];
+  if (s.startsWith("[")) {
+    const out: string[] = [];
+    let rest = s.slice(1).trimStart();
+    while (!rest.startsWith("]")) {
+      const v = str(rest);
+      if (!v) return refuse(line, `not a one-line array of strings: ${JSON.stringify(s)}`);
+      out.push(v[0]);
+      rest = v[1].trimStart();
+      if (rest.startsWith(",")) rest = rest.slice(1).trimStart();
+      else if (!rest.startsWith("]")) refuse(line, `not a one-line array of strings: ${JSON.stringify(s)}`);
+    }
+    return [out, rest.slice(1)];
+  }
+  return refuse(line, `value not read: ${JSON.stringify(s)}`);
+}
+
+/** Parses the subset of TOML that lean-check reads; anything else is a setup error naming the line and the key. */
+export function parseLakefile(toml: string): Lakefile {
+  const out: Lakefile = { package: {}, lean_lib: [], lean_exe: [] };
+  let table: TomlTable = out.package;
+  let kind: keyof Lakefile = "package";
+  toml.split("\n").forEach((raw, i) => {
+    const n = i + 1;
+    const l = raw.replace(/\r$/, "").trim();
+    if (l === "" || l.startsWith("#")) return;
+    const head = l.match(/^\[\[\s*([A-Za-z0-9_-]+)\s*\]\]\s*(#.*)?$/);
+    if (head) {
+      if (head[1] !== "lean_lib" && head[1] !== "lean_exe") refuse(n, `table [[${head[1]}]] is not read`);
+      kind = head[1] as "lean_lib" | "lean_exe";
+      table = {};
+      out[kind].push(table);
+      return;
+    }
+    if (l.startsWith("[")) refuse(n, `table ${l} is not read`);
+    const kv = l.match(/^([A-Za-z0-9_-]+)\s*=\s*(.*)$/);
+    if (!kv) return refuse(n, `not a plain key = value line: ${JSON.stringify(l)}`);
+    const key = kv[1];
+    if (key === "srcDir") refuse(n, `key srcDir is refused: lake would compile files outside the paths lean-check checks`);
+    if (!LAKE_KEYS[kind].includes(key)) refuse(n, `key ${key} in ${kind === "package" ? "the package" : `[[${kind}]]`} is not read`);
+    if (key in table) refuse(n, `key ${key} given twice`);
+    const [value, rest] = tomlValue(kv[2], n);
+    if (!/^\s*(#.*)?$/.test(rest)) refuse(n, `text after the value of ${key}: ${JSON.stringify(rest)}`);
+    table[key] = value;
+  });
+  return out;
+}
+
 /** The [[lean_exe]] entry of a lakefile.toml with this name: its root module and executable file name. */
 export function leanExe(toml: string, name: string): { root: string; exeName: string } | undefined {
-  const sections = toml.split(/^\s*\[\[?/m);
-  for (const sec of sections) {
-    if (!sec.startsWith("lean_exe]]")) continue;
-    const get = (k: string) => sec.match(new RegExp(`^\\s*${k}\\s*=\\s*"([^"]*)"`, "m"))?.[1];
-    if (get("name") !== name) continue;
-    const root = get("root");
-    if (!root) return undefined;
-    return { root, exeName: get("exeName") ?? name };
-  }
-  return undefined;
+  const exe = parseLakefile(toml).lean_exe.find((e) => e.name === name);
+  if (!exe || typeof exe.root !== "string" || exe.root === "") return undefined;
+  return { root: exe.root, exeName: typeof exe.exeName === "string" ? exe.exeName : name };
 }
 
 /** Path, relative to the project root, of the Lean file of a module in lean-check/lean. */
@@ -200,8 +282,9 @@ export const pathOfModule = (mod: string) => `lean-check/lean/${mod.split(".").j
  * The model runner lean-check owns (layout.md): JSON lines in, JSON lines out, through the model function, or through the
  * Lean function of a wrong version when its name is the one argument. `check` fails when the file on disk differs.
  */
-export function generateRunner(target: string, t: Pick<Target, "model" | "wrong">, specModule: string): string {
-  const imports = [...new Set([specModule, t.model.wrongModule])].map((m) => `import ${m}`).join("\n");
+export function generateRunner(target: string, t: Pick<Target, "model" | "wrong">): string {
+  // Only the wrong module, which imports the model: the runner builds before Spec.lean exists (step 3 comes before step 4).
+  const imports = `import ${t.model.wrongModule}`;
   const arms = Object.entries(t.wrong).map(([k, w]) => `  | [${JSON.stringify(k)}] => leanCheckRun (leanCheckLine ${w.lean})`).join("\n");
   return `-- Generated by lean-check from lean-check/manifest.json (target ${target}). Do not edit: \`lean-check runner ${target}\`
 -- writes this file, and \`lean-check check\` fails when it differs.

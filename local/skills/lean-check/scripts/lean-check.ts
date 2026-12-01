@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  approvalOf, checkManifest, checkSource, checkSources, compareOutputs, type Command, type Difference, exitCode, generateRunner,
+  approvalOf, checkManifest, checkSource, checkSources, compareOutputs, type Command, type Difference, duplicateShortNames, exitCode, generateRunner,
   hashLines, isLeanVersion, leanExe, type Manifest, moduleOfPath, type Outcome, outputLines, pathOfModule, SetupError, shortName,
   statementHash, type Target,
 } from "./core.ts";
@@ -106,6 +106,7 @@ type Runner = { module: string; file: string };
 function runnerOf(t: Target): Runner {
   const lakefile = join(leanDir, "lakefile.toml");
   if (!fs.existsSync(lakefile)) throw new SetupError(`find model runner: lean-check/lean/lakefile.toml not found (lean-check reads lakefile.toml only)`);
+  if (fs.existsSync(join(leanDir, "lakefile.lean"))) throw new SetupError(`find model runner: lean-check/lean/lakefile.lean exists; lean-check reads lakefile.toml only, so remove lakefile.lean`);
   const exe = leanExe(readText("read lakefile", lakefile), t.model.runner);
   if (!exe) throw new SetupError(`find model runner: no [[lean_exe]] named ${JSON.stringify(t.model.runner)} with a root in lean-check/lean/lakefile.toml`);
   return { module: exe.root, file: pathOfModule(exe.root) };
@@ -114,7 +115,7 @@ function runnerOf(t: Target): Runner {
 /** The runner lean-check generates for a target, and whether the file on disk is exactly that. */
 function runnerState(name: string, t: Target): { runner: Runner; text: string; same: boolean } {
   const runner = runnerOf(t);
-  const text = generateRunner(name, t, specModule(t));
+  const text = generateRunner(name, t);
   const p = join(root, runner.file);
   return { runner, text, same: fs.existsSync(p) && readText("read runner", p) === text };
 }
@@ -135,6 +136,7 @@ type LeanTheorem = {
 };
 type Facts = {
   theorems: LeanTheorem[]; wrongFunctions: string[]; wrongMissing: string[]; unsafe: { name: string; kind: string }[];
+  axioms: { name: string; axioms: string[] }[]; json: string[];
 };
 
 function specModule(t: Target): string {
@@ -152,13 +154,21 @@ function inspect(name: string, t: Target): Facts | Item {
   if (!fs.existsSync(inspector)) throw new SetupError(`inspect: ${inspector} not found`);
   const mapped = Object.values(t.wrong).map((w) => w.lean);
   const out = run(["lake", "env", "lean", "--run", inspector, spec, runner.module, t.model.wrongModule, t.model.function, ...mapped], `${name} Inspect.lean`, "", leanDir);
+  let facts: Facts & { format?: string; initializers?: string[] };
   try {
-    const facts = JSON.parse(out.trim().split("\n").pop() ?? "") as Facts & { format?: string };
-    if (facts.format !== "lean-check-inspect" || !Array.isArray(facts.theorems)) throw new Error("not lean-check-inspect output");
-    return facts;
+    facts = JSON.parse(out.trim().split("\n").pop() ?? "");
+    if (facts.format !== "lean-check-inspect" || !Array.isArray(facts.initializers)) throw new Error("not lean-check-inspect output");
+    if (facts.initializers.length === 0 && (!Array.isArray(facts.theorems) || !Array.isArray(facts.axioms) || !Array.isArray(facts.json)))
+      throw new Error("theorems, axioms or json missing");
   } catch (e) {
     throw new SetupError(`inspect ${name}: Inspect.lean printed no valid JSON (${(e as Error).message}): ${out.slice(0, 300)}`);
   }
+  // An initializer runs in the runner before main, and in Inspect too, so Inspect stopped before running any.
+  if (facts.initializers.length > 0)
+    return finding(`${name}: ${facts.initializers.join(", ")} ${facts.initializers.length === 1 ? "is an initialize declaration" : "are initialize declarations"} outside the Lean toolchain; the runner would run it before main (remove it)`);
+  const dup = duplicateShortNames(claimsOf(facts).map((c) => c.name));
+  if (dup.length > 0) throw new SetupError(`inspect ${name}: claims share the short name ${dup.join(", ")}; approvals are keyed by short name, so rename one`);
+  return facts;
 }
 const isFacts = (x: Facts | Item): x is Facts => "theorems" in x;
 
@@ -245,6 +255,8 @@ function factItems(name: string, t: Target, f: Facts): Item[] {
   for (const k of Object.keys(t.approved)) if (!present.has(k)) items.push(finding(`${name}: approved claim ${k} is gone`));
   for (const w of f.wrongMissing) items.push(finding(`${name}: wrong function ${w} named in the manifest is not a definition of ${t.model.wrongModule}`));
   for (const u of f.unsafe) items.push(finding(`${name}: ${u.name} is ${u.kind}, and the runner or a claim reaches it`));
+  for (const a of f.axioms) items.push(finding(`${name}: theorem ${shortName(a.name)} depends on ${a.axioms.join(", ")} (only propext, Classical.choice and Quot.sound are allowed)`));
+  for (const j of f.json) items.push(finding(`${name}: runner JSON: ${j}`));
   return items;
 }
 
@@ -316,7 +328,7 @@ function check(m: Manifest): number {
     if (isFacts(f)) {
       items.push(...compare(name, t), ...factItems(name, t, f), ...audit(name, t, f));
     } else {
-      items.push(f, finding(`${name}: Lean did not build, so compare, statements and audit did not run`));
+      items.push(f, finding(`${name}: Lean did not build or Inspect stopped, so compare, statements and audit did not run`));
     }
     printItems(items);
     all.push(...items);
