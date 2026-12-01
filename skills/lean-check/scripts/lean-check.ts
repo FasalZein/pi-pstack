@@ -1,5 +1,5 @@
 // lean-check: tie a Lean model and its claims to one pure function of a project. Layout: ../references/layout.md
-import { spawnSync } from "node:child_process";
+import { spawnSync, type SpawnSyncReturns } from "node:child_process";
 import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -53,9 +53,23 @@ function targetOf(m: Manifest, name: string | undefined, op: string): Target {
   return t;
 }
 
-/** Runs a command; a missing command, a signal or a non-zero exit stops the tool. */
-function run(cmd: Command, who: string, input?: string, cwd = root): string {
-  const res = spawnSync(cmd[0], cmd.slice(1), { cwd, input: input ?? "", encoding: "utf8", maxBuffer: 1 << 30 });
+/**
+ * Runs a command; a missing command, a signal or a non-zero exit stops the tool.
+ * The input goes to the command as a regular file: with spawnSync's `input` (a pipe), a command that reads
+ * stdin with readFileSync(0) hung now and then (macOS, Node 24, about 1 in 80 runs under load).
+ */
+function run(cmd: Command, who: string, input = "", cwd = root): string {
+  const dir = fsDo("make temporary folder", tmpdir(), () => fs.mkdtempSync(join(tmpdir(), "lean-check-input-")));
+  const file = join(dir, "input");
+  fsDo("write command input", file, () => fs.writeFileSync(file, input));
+  const fd = fsDo("open command input", file, () => fs.openSync(file, "r"));
+  let res: SpawnSyncReturns<string>;
+  try {
+    res = spawnSync(cmd[0], cmd.slice(1), { cwd, stdio: [fd, "pipe", "pipe"], encoding: "utf8", maxBuffer: 1 << 30 });
+  } finally {
+    fs.closeSync(fd);
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
   if (res.error) {
     const code = (res.error as NodeJS.ErrnoException).code;
     throw new SetupError(code === "ENOENT" ? `run ${who}: command not found: ${cmd[0]}` : `run ${who}: ${res.error.message}`);

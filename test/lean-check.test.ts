@@ -331,6 +331,17 @@ describe("compare (end to end with stand-in commands)", () => {
     expect(r.out).toContain('model: {"y":6}');
   });
 
+  // Regression: with the input on a pipe, a command that reads stdin with readFileSync(0) hung now and then
+  // (macOS, Node 24, about 1 in 80 runs under load). A regular file as stdin cannot hang that way.
+  test("the real command gets its input as a regular file, not a pipe", () => {
+    const p = project();
+    p.write("file-stdin.mjs", "import { fstatSync } from 'node:fs';\nif (!fstatSync(0).isFile()) { console.error('stdin is not a file'); process.exit(3); }\nawait import('./runner.mjs');\n");
+    editManifest(p.dir, (t) => (t.real = ["node", "file-stdin.mjs", "2"]));
+    const r = p.run("compare", "f");
+    expect(r.out).toContain("compare: 7 cases, no difference");
+    expect(r.code).toBe(0);
+  });
+
   test("a wrong version that no case tells apart gives exit 1 and names it", () => {
     const p = project();
     addSame(p);
