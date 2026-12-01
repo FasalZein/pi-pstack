@@ -316,7 +316,7 @@ describe("lakefile.toml (leanExe and the keys lean-check reads)", () => {
       ['[[lean_exe]]\nname = "m2"\nroot = "A"\nsupportInterpreter = true', /key supportInterpreter in \[\[lean_exe\]\] is not read/],
       ['[[require]]\nname = "mathlib"', /table \[\[require\]\] is not read/],
       ["[leanOptions]\nautoImplicit = false", /table \[leanOptions\] is not read/],
-      ['x = """\n[[lean_exe]]\nname = "m"\nroot = "Evil"\n"""', /multi-line strings are not read/],
+      ['exeName = """\n[[lean_exe]]\nname = "m"\nroot = "Evil"\n"""', /multi-line strings are not read/],
       ["[[lean_lib]]\nname = 'L'\nroots = '''A'''", /multi-line strings are not read/],
       ['[[lean_exe]]\nname = "n"\nroot = { a = 1 }', /value not read/],
       ['lean_exe.root = "Evil"', /not a plain key = value line/],
