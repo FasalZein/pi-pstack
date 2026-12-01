@@ -1,6 +1,6 @@
 # lean-check layout and manifest
 
-The tool works on one folder, `lean-check/`, at the root of the project under check. Run every command from the project root: the tool reads `lean-check/manifest.json` there, and runs every project command with the project root as its working directory. Every path in the manifest is relative to the project root.
+The tool works on one folder, `lean-check/`, at the root of the project under check. Run every command from the project root: the tool reads `lean-check/manifest.json` there and runs the project's commands with the project root as working directory. Every path in the manifest is relative to the project root. [example/](example/) is a complete project in this layout.
 
 ## Files
 
@@ -9,19 +9,20 @@ lean-check/
   manifest.json                    targets, commands, pins and approvals (format below)
   lean/                            one Lean package for all targets
     lean-toolchain                 leanprover/lean4:v4.34.1
-    lakefile.toml                  a lean_lib for the models and claims, one lean_exe per model runner
+    lakefile.toml                  a lean_lib for the models and claims, one lean_exe (with root) per model runner
+    <Lib>.lean                     the root library file: imports every Spec module
     <Lib>/<Target>/Model.lean      the model: a second implementation in the source's structure
-    <Lib>/<Target>/Wrong.lean      the wrong versions that the companion proofs reject
-    <Lib>/<Target>/Spec.lean       the claims and their companion proofs (the manifest's spec)
+    <Lib>/<Target>/Wrong.lean      the wrong versions, as Lean functions with the model's type
+    <Lib>/<Target>/Spec.lean       the claims and their companions (the manifest's spec)
     <Lib>/<Target>/Main.lean       the model runner: JSON lines in, JSON lines out
   <target>/                        the project's own commands, any language
     gen.*                          the generator
     real.*                         the real-code runner (and the wrong versions of the real code)
-  audit/<target>/<theorem>/        written by `audit`: lemmas.mmd, proof.mmd (when the proof has tactic steps), report.md
-  audit/<target>/verdicts.json     written by `audit`: one verdict per theorem
+  audit/<target>/<theorem>/        written by audit: lemmas.mmd, proof.mmd (when the proof has tactic steps), report.md
+  audit/<target>/verdicts.json     written by audit: one verdict per theorem
 ```
 
-`lake build` runs in `lean-check/lean/`, so the package's default targets must hold the library and every model runner. The names `<Lib>` and the runner file names are the project's choice; only `manifest.json`, `lean/` and `audit/` are fixed.
+The lakefile must be `lakefile.toml`: the tool reads the runner's `root` (and `exeName`, when set) from it. `<Lib>` and the file names under it are the project's choice; the spec module name comes from the spec path (`lean-check/lean/Checks/Discount/Spec.lean` is `Checks.Discount.Spec`).
 
 ## manifest.json
 
@@ -32,13 +33,13 @@ lean-check/
   "targets": {
     "discount": {
       "rule": "The discount is the percent of the price, rounded half up, and never more than the cap.",
-      "source": { "file": "src/discount.ts", "from": 3, "to": 9, "sha256": "<written by pin>" },
+      "source": { "file": "src/discount.ts", "from": 4, "to": 10, "sha256": "<written by pin>" },
       "spec": "lean-check/lean/Checks/Discount/Spec.lean",
+      "model": { "function": "Checks.Discount.discountCents", "runner": "discount-model", "wrongModule": "Checks.Discount.Wrong" },
       "generator": ["node", "lean-check/discount/gen.mjs"],
       "real": ["node", "lean-check/discount/real.ts"],
-      "model": ["lean-check/lean/.lake/build/bin/discount-model"],
       "wrong": { "no-cap": ["node", "lean-check/discount/real.ts", "no-cap"] },
-      "approved": { "discount_le_cap": "<written by approve>" }
+      "approved": { "discount_le_cap": { "hash": "<statement hash>", "by": "Owner", "date": "2026-12-01" } }
     }
   }
 }
@@ -47,31 +48,38 @@ lean-check/
 | Field | Meaning |
 | --- | --- |
 | `format`, `version` | Always `"lean-check"` and `1`. Any other value stops the tool with exit 2. |
-| `targets` | One entry per checked function. The key is the target name used on the command line: letters, digits, `-` and `_`. |
+| `targets` | One entry per checked function. The key is the target name: letters, digits, `-` and `_`. |
 | `rule` | The function's rule in one plain sentence. |
-| `source` | The target's lines: `file`, `from` and `to` (1-based, inclusive). `sha256` is absent until `pin` writes it. |
-| `spec` | The Lean file that holds the claims and their companion proofs. |
+| `source` | The whole function: `file`, `from` and `to` (1-based, inclusive). `sha256` is absent until `pin` writes it. `pin` reads only this field. |
+| `spec` | The Lean file that holds the claims and their companions. |
+| `model.function` | Full Lean name of the model function. Every claim must mention it. |
+| `model.runner` | Name of the `lean_exe` that runs the model. `compare` and `check` build it, then run `lean/.lake/build/bin/<exeName>`. |
+| `model.wrongModule` | The Lean module of the wrong versions that `T_rejects` use. |
 | `generator` | Command (an argument list, run without a shell) that prints one JSON input per line. |
 | `real` | Command that reads JSON inputs on standard input, one per line, and prints one JSON output per line, from the real code. |
-| `model` | The same contract, from the Lean model. |
 | `wrong` | Name to command: wrong versions of the real code, with the contract of `real`. At least one. |
-| `approved` | Theorem name to the hash of the statement a person approved. Written only by `approve`. |
+| `approved` | Theorem name to an approval: the statement hash, who said yes (`by`) and the date. |
 
-Commands are argument lists, not shell lines, so a path with a space needs no quoting and nothing is expanded.
+An approval is a record that the agent writes, with `approve --by NAME`, after the person said yes. The tool cannot tell who ran `approve` or whether anyone edited the manifest by hand: the record is only as good as the agent's word. `approve` never removes an approval; an approval whose claim is gone is a finding until a person removes it.
 
 ## Hashes
 
-- Source hash: SHA-256 of lines `from` to `to` of `source.file`, each line without its line ending (`\n` or `\r\n`), joined by `\n`. A range past the end of the file counts as changed.
-- Statement hash: SHA-256 of the theorem's sentence and its Lean statement, each with runs of white space folded to one space, joined by a newline. Reformatting does not change it; any change to a word, a binder or the sentence does.
+- Source hash: SHA-256 of lines `from` to `to` of `source.file`, each line without its line ending (`\n` or `\r\n`), joined by `\n`. An empty file has no lines. A range past the end of the file counts as changed.
+- Statement hash: SHA-256 of the claim's sentence and its fully explicit statement, each with runs of white space folded to one space, joined by a newline. The explicit statement is the claim's type as Lean elaborated it, printed with every instance, implicit argument, universe and full name shown and no notation. A `variable`, an `include`, a local instance or notation that changes what the claim means changes the hash; reformatting the source does not.
 
-## Claims and companions
+## What Lean reports
 
-A claim is a `theorem` in the spec file whose name does not end in `_witness` or `_rejects`. Its sentence is the doc comment (`/-- ... -/`) just above it. Its statement is the text from the end of its name up to the first `:=` outside brackets: the binders, the hypotheses and the conclusion.
+`scripts/Inspect.lean` runs in `lean-check/lean` (`lake env lean --run`) after the tool builds the spec module, the wrong module and the runner. It imports them and prints one JSON object (`format` `"lean-check-inspect"`, `version` 1):
 
-For each claim `T`, the spec file holds two companion theorems:
+- `theorems`: every theorem declared in the spec module, in source order: `name`, `line`, `doc`, `statement` (for a reader), `explicit` (for the hash), `claim` (false for names ending in `_witness` or `_rejects`).
+- For each claim: `mentionsModel`; `witness` (`needed`, and when needed the `expected` statement, `present`, `matches`); `rejects` (`expected`, `present`, `matches`, and the `wrong` functions it matches).
+- `runner`: whether the runner module defines `main` and whether `main` reaches the model function through the package's definitions.
+- `unsafe`: every declaration of the package that `main` or a claim reaches and that is `unsafe`, `implemented_by` (which covers `partial`), `opaque` or `extern`.
 
-- `T_witness`: one concrete input that fits every assumption of `T`, proved to fit. It shows the claim is not empty.
-- `T_rejects`: the claim's property, stated for one wrong version of the function from `Wrong.lean`, proved false. It shows the claim is strong enough to tell that version from the real one.
+A companion matches when its elaborated statement is the derived one exactly (binder names aside):
+
+- `T_witness`: `∃` over all of `T`'s variables (binders whose type is not a proposition), of the conjunction of all of `T`'s hypotheses (binders whose type is a proposition), right-nested as Lean writes `∧`. A claim without hypotheses needs none.
+- `T_rejects`: `¬ T`, with every occurrence of the model function replaced by one function of `model.wrongModule`.
 
 ## Audit verdicts
 
