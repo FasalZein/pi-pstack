@@ -1,0 +1,44 @@
+{
+  "format": "lean-check",
+  "version": 1,
+  "targets": {
+    "discount": {
+      "rule": "The discount is the percent of the price, rounded half up, and never more than the cap.",
+      "source": {
+        "file": "src/discount.ts",
+        "from": 4,
+        "to": 10
+      },
+      "spec": "lean-check/lean/Checks/Discount/Spec.lean",
+      "generator": [
+        "node",
+        "lean-check/discount/gen.mjs"
+      ],
+      "real": [
+        "node",
+        "lean-check/discount/real.ts"
+      ],
+      "model": [
+        "lean-check/lean/.lake/build/bin/discount-model"
+      ],
+      "wrong": {
+        "no-cap": [
+          "node",
+          "lean-check/discount/real.ts",
+          "no-cap"
+        ],
+        "round-down": [
+          "node",
+          "lean-check/discount/real.ts",
+          "round-down"
+        ],
+        "cap-off-by-one": [
+          "node",
+          "lean-check/discount/real.ts",
+          "cap-off-by-one"
+        ]
+      },
+      "approved": {}
+    }
+  }
+}
