@@ -11,6 +11,9 @@ import {
 
 const repo = resolve(import.meta.dir, "..");
 const scripts = join(repo, "skills/lean-check/scripts");
+// Tests that run the tool and its stand-in commands as processes: about 1-3.5 s alone, past bun's 5 s default when other
+// work loads the machine (load 70-150 seen on 2026-12-01). 30 s still catches a hang (the stdin hang of 73f6bc4 was endless).
+const SPAWNS = { timeout: 30000 };
 const temps: string[] = [];
 afterAll(() => { for (const t of temps) rmSync(t, { recursive: true, force: true }); });
 const temp = () => { const d = mkdtempSync(join(tmpdir(), "lean-check-test-")); temps.push(d); return d; };
@@ -415,7 +418,7 @@ const modelFactor = (p: Project, k: number) => p.write("lean-check/lean/factor",
 const addSame = (p: Project) => { editManifest(p.dir, (t) => (t.wrong.same = { real: ["node", "runner.mjs", "2"], lean: "N.Wrong.same" })); p.run("runner", "f"); };
 
 describe("compare (end to end with stand-in commands)", () => {
-  test("holds when model and real agree and every wrong version differs", () => {
+  test("holds when model and real agree and every wrong version differs", SPAWNS, () => {
     const p = project();
     const r = p.run("compare", "f");
     expect(r.out).toContain("compare: 7 cases, no difference");
@@ -424,7 +427,7 @@ describe("compare (end to end with stand-in commands)", () => {
     expect(r.code).toBe(0);
   });
 
-  test("a model that differs gives exit 1 with input, real output and model output", () => {
+  test("a model that differs gives exit 1 with input, real output and model output", SPAWNS, () => {
     const p = project();
     modelFactor(p, -2);
     const r = p.run("compare", "f");
@@ -436,7 +439,7 @@ describe("compare (end to end with stand-in commands)", () => {
 
   // Regression: with the input on a pipe, a command that reads stdin with readFileSync(0) hung now and then
   // (macOS, Node 24, about 1 in 80 runs under load). A regular file as stdin cannot hang that way.
-  test("the real command gets its input as a regular file, not a pipe", () => {
+  test("the real command gets its input as a regular file, not a pipe", SPAWNS, () => {
     const p = project();
     p.write("file-stdin.mjs", "import { fstatSync } from 'node:fs';\nif (!fstatSync(0).isFile()) { console.error('stdin is not a file'); process.exit(3); }\nawait import('./runner.mjs');\n");
     editManifest(p.dir, (t) => (t.real = ["node", "file-stdin.mjs", "2"]));
@@ -445,7 +448,7 @@ describe("compare (end to end with stand-in commands)", () => {
     expect(r.code).toBe(0);
   });
 
-  test("a wrong version that no case tells apart gives exit 1 and names it", () => {
+  test("a wrong version that no case tells apart gives exit 1 and names it", SPAWNS, () => {
     const p = project();
     addSame(p);
     const r = p.run("compare", "f");
@@ -453,7 +456,7 @@ describe("compare (end to end with stand-in commands)", () => {
     expect(r.out).toContain("wrong version same survived");
   });
 
-  test("a missing command, a non-JSON line, a wrong line count and a failing command each stop with exit 2", { timeout: 30000 }, () => {
+  test("a missing command, a non-JSON line, a wrong line count and a failing command each stop with exit 2", SPAWNS, () => {
     const cases: [(p: Project) => void, RegExp][] = [
       [(p) => editManifest(p.dir, (t) => (t.real = ["no-such-command-xyz"])), /command not found: no-such-command-xyz/],
       [(p) => editManifest(p.dir, (t) => (t.real = ["node", "-e", "console.log('hello')"])), /real code: printed 1 lines for 7 inputs/],
@@ -480,7 +483,7 @@ describe("check (end to end with stand-ins)", () => {
     return p;
   };
 
-  test("exits 0 when everything holds and keeps the owner's files", () => {
+  test("exits 0 when everything holds and keeps the owner's files", SPAWNS, () => {
     const p = ready();
     const r = p.run("check");
     expect(r.out).toContain("check: everything holds");
@@ -524,7 +527,7 @@ describe("check (end to end with stand-ins)", () => {
     expect(r.code, label).toBe(1);
   }, 20000);
 
-  test("an unapproved claim is awaiting approval and fails the check; statements shows who approved", { timeout: 30000 }, () => {
+  test("an unapproved claim is awaiting approval and fails the check; statements shows who approved", SPAWNS, () => {
     const p = project();
     p.run("pin", "f");
     const r = p.run("check");
@@ -535,7 +538,7 @@ describe("check (end to end with stand-ins)", () => {
     expect(JSON.parse(p.run("statements", "f", "--json").out)[0]).toMatchObject({ approval: "approved", approvedBy: "Owner" });
   });
 
-  test("usage and setup errors exit 2 and name the operation and the bad value; pin needs only the source", { timeout: 30000 }, () => {
+  test("usage and setup errors exit 2 and name the operation and the bad value; pin needs only the source", SPAWNS, () => {
     const p = ready();
     expect(p.run("compare", "nope")).toMatchObject({ code: 2, out: expect.stringContaining('compare: unknown target "nope"') });
     expect(p.run("approve", "f", "missing", "--by", "Owner")).toMatchObject({ code: 2, out: expect.stringContaining('approve: no claim "missing"') });
@@ -552,14 +555,14 @@ describe("check (end to end with stand-ins)", () => {
     expect(q.run("drift")).toMatchObject({ code: 0, out: expect.stringContaining("source lines src/f.ts:2-2 unchanged") });
   });
 
-  test("two claims with the same short name are refused with exit 2 (approvals are keyed by short name)", { timeout: 30000 }, () => {
+  test("two claims with the same short name are refused with exit 2 (approvals are keyed by short name)", SPAWNS, () => {
     const p = ready();
     p.facts((x) => { x.theorems.push({ ...x.theorems[0], name: "M.f_doubles" }); });
     for (const args of [["check"], ["statements", "f"], ["approve", "f", "f_doubles", "--by", "Owner"]])
       expect(p.run(...args), args.join(" ")).toMatchObject({ code: 2, out: expect.stringContaining("claims share the short name f_doubles") });
   });
 
-  test("a file-system error is exit 2, never 1", () => {
+  test("a file-system error is exit 2, never 1", SPAWNS, () => {
     const p = ready();
     chmodSync(join(p.dir, "lean-check/manifest.json"), 0o444);
     const r = p.run("approve", "f", "f_doubles", "--by", "Owner");
