@@ -46,6 +46,8 @@ const TRANSFORMED_35 = [
 ];
 // Added upstream in cursor/plugins #1324 (pin eb55343): no Cursor primitive, ships as an exact copy.
 const ADDED_EB55343 = ["reframe"];
+// This repository's own skill (local/skills/lean-check), shipped unchanged.
+const LOCAL_ONLY = ["lean-check"];
 // Shipped path under skills/ -> upstream source, for the reviewed transforms only.
 const TRANSFORMED: Record<string, string> = {
   "no-comments/SKILL.md": "skills/no-comments/SKILL.md",
@@ -95,12 +97,12 @@ describe("manifest", () => {
 describe("shipped skills", () => {
   const shipped = dirs(skillsDir);
 
-  test("are the plain skills minus collisions, plus the skills added in #19, #34 and #35, plus reframe", () => {
+  test("are the plain skills minus collisions, plus the skills added in #19, #34 and #35, plus reframe and lean-check", () => {
     const expected = [
       ...PLAIN.filter((s) => !NEVER_SHIP.includes(s)), ...FORMAL_VERIFICATION, ...ADDED_PLAIN, ...PORTED,
-      ...COPIED_35, ...TRANSFORMED_35, ...ADDED_EB55343,
+      ...COPIED_35, ...TRANSFORMED_35, ...ADDED_EB55343, ...LOCAL_ONLY,
     ].sort();
-    expect(expected.length).toBe(50);
+    expect(expected.length).toBe(51);
     expect(shipped).toEqual(expected);
   });
 
@@ -123,8 +125,9 @@ describe("shipped skills", () => {
     expect(broken).toEqual([]);
   });
 
-  test("keep the statechart launcher executable", () => {
+  test("keep the statechart and lean-check launchers executable", () => {
     expect(statSync(join(skillsDir, "statechart/scripts/statechart")).mode & 0o111).not.toBe(0);
+    expect(statSync(join(skillsDir, "lean-check/scripts/lean-check")).mode & 0o111).not.toBe(0);
   });
 
   test("keep upstream text byte for byte, except the reviewed transforms", () => {

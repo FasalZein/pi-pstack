@@ -12,7 +12,7 @@ The pin is `upstream.commit` in `sync/manifest.json`. Current pin: `eb55343ae3a4
   - A `copy` or `transform` entry may set `to`: the shipped path under `skills/` when it differs from the upstream path (for example `agents/comment-sicko.md` ships as `skills/no-comments/references/comment-sicko.md`).
   - `omit`: do not ship. `reason` says why.
   - Every entry has `blob`: the git blob id of the upstream file at the pin (`git rev-parse <pin>:pstack/<path>`).
-- `local/` holds files that this repository owns, with the vendor layout (`local/skills/<name>/...`). The import ships each one unchanged next to the upstream files. A local file can add a file but never replace an upstream one, not even one that the manifest omits; change an upstream file with a `transform`. A symlink under `local/` is an error: put the file itself there. Today: the live chart page of `statechart` (`scripts/backends/page.ts`, `scripts/pele.ts`, `assets/chart.html` with its `assets/DESIGN.md`).
+- `local/` holds files that this repository owns, with the vendor layout (`local/skills/<name>/...`). The import ships each one unchanged next to the upstream files. A local file can add a file but never replace an upstream one, not even one that the manifest omits; change an upstream file with a `transform`. A symlink under `local/` is an error: put the file itself there. Today: the live chart page of `statechart` (`scripts/backends/page.ts`, `scripts/pele.ts`, `assets/chart.html` with its `assets/DESIGN.md`), and the whole `lean-check` skill (`SKILL.md`, `references/layout.md`, the example project `references/example/`, `scripts/lean-check`, `scripts/lean-check.ts`, `scripts/core.ts`, `scripts/Inspect.lean`).
 - `skills/` is generated. Do not edit it by hand. A shipped file is executable (mode 755) when its vendored file is executable, otherwise 644; `--check` reports a different mode as drift.
 
 ## Commands
@@ -20,6 +20,7 @@ The pin is `upstream.commit` in `sync/manifest.json`. Current pin: `eb55343ae3a4
 - `bun scripts/sync.ts` regenerates `skills/` from `vendor/pstack/` and the manifest.
 - `bun scripts/sync.ts --check` fails when `skills/` differs from a fresh import.
 - `bun test` runs the importer tests and the shipped-skill checks (`test/`).
+- `e2e/lean-check.sh` runs `lean-check check` on the shipped example (`skills/lean-check/references/example`) with the real Lean `v4.34.1` (on `PATH`) and the shipped statechart, breaks it fourteen ways (each must give exit 1 with its finding), and prints PASS. `bun run check` does not run it: run it after any change to `local/skills/lean-check/`.
 - `e2e/statechart-page.sh <screenshot-dir>` runs the browser flows of the live chart page in agent-browser (rule sentence, full screen, paths, phases, a chart of more than 40 states, grouped parents, a malformed address, a hostile drawing) and prints PASS. `bun run check` does not run them: run it after any change to the page (`local/skills/statechart/assets/chart.html`) or to the page data (`scripts/backends/page.ts` and what feeds it).
 
 ## What fails the import
