@@ -6,7 +6,7 @@ Subagent package: this repo targets **edxeth/pi-subagents** (`https://github.com
 
 Status: the spec is issue #1. 49 skills ship (see Shipped skills and sync). The stage map in pi-agent-config, `docs/stage-map.md`, holds their routes. A route names the stage and the agent that load a skill.
 
-Upstream license: MIT, Copyright (c) 2026 Lauren Tan. This repository: MIT, see [LICENSE](LICENSE).
+Upstream license: MIT, Copyright (c) 2026 Lauren Tan. This repository: MIT, see [LICENSE](LICENSE). The chart page of `statechart` embeds two fonts (SIL Open Font License 1.1) and Phosphor icons (MIT): their notices are in [`skills/statechart/assets/THIRD-PARTY-NOTICES.md`](skills/statechart/assets/THIRD-PARTY-NOTICES.md).
 
 ## Shipped skills and sync
 
