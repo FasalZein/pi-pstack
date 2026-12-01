@@ -24,21 +24,30 @@
         "lean-check/discount/real.ts"
       ],
       "wrong": {
-        "no-cap": [
-          "node",
-          "lean-check/discount/real.ts",
-          "no-cap"
-        ],
-        "round-down": [
-          "node",
-          "lean-check/discount/real.ts",
-          "round-down"
-        ],
-        "cap-off-by-one": [
-          "node",
-          "lean-check/discount/real.ts",
-          "cap-off-by-one"
-        ]
+        "no-cap": {
+          "real": [
+            "node",
+            "lean-check/discount/real.ts",
+            "no-cap"
+          ],
+          "lean": "Checks.Discount.Wrong.noCap"
+        },
+        "round-down": {
+          "real": [
+            "node",
+            "lean-check/discount/real.ts",
+            "round-down"
+          ],
+          "lean": "Checks.Discount.Wrong.roundDown"
+        },
+        "cap-off-by-one": {
+          "real": [
+            "node",
+            "lean-check/discount/real.ts",
+            "cap-off-by-one"
+          ],
+          "lean": "Checks.Discount.Wrong.capOffByOne"
+        }
       },
       "approved": {}
     }
