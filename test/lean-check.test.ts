@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import fc from "fast-check";
 import {
-  approvalOf, checkManifest, compareOutputs, exitCode, hashLines, jsonEqual, type Outcome, readTheorems, SetupError, sha256, statementHash,
+  approvalOf, checkManifest, checkSource, compareOutputs, exitCode, hashLines, isLeanVersion, jsonEqual, leanExe, type Outcome, outputLines, sha256, statementHash,
 } from "../skills/lean-check/scripts/core.ts";
 
 const repo = resolve(import.meta.dir, "..");
@@ -17,6 +17,23 @@ const temp = () => { const d = mkdtempSync(join(tmpdir(), "lean-check-test-")); 
 const lineArb = fc.string({ unit: fc.constantFrom("a", "b", " ", "x", "=", "é", "😀"), maxLength: 8 });
 
 describe("hashLines (source pin)", () => {
+  test("mixed line endings, no trailing newline and an empty file follow the documented rule", () => {
+    fc.assert(fc.property(fc.array(lineArb, { minLength: 1, maxLength: 10 }), fc.array(fc.boolean(), { minLength: 10, maxLength: 10 }), fc.boolean(), (lines, crlf, trailing) => {
+      // Without a final newline, an empty last line cannot be told from no line: the text ends either way.
+      fc.pre(trailing || lines[lines.length - 1] !== "");
+      const text = lines.map((l, i) => l + (i < lines.length - 1 || trailing ? (crlf[i] ? "\r\n" : "\n") : "")).join("");
+      expect(hashLines(text, 1, lines.length)).toBe(sha256(lines.join("\n")));
+    }));
+    expect(hashLines("", 1, 1)).toBeUndefined();
+  });
+
+  test("to before from, or a bound that is not a whole number, is undefined", () => {
+    fc.assert(fc.property(fc.array(lineArb, { minLength: 2, maxLength: 8 }), fc.integer({ min: 2, max: 8 }), (lines, from) => {
+      expect(hashLines(lines.join("\n"), from, from - 1)).toBeUndefined();
+      expect(hashLines(lines.join("\n"), 1.5, 2)).toBeUndefined();
+    }));
+  });
+
   test("hashes exactly lines from..to joined by newline, whatever the line endings", () => {
     fc.assert(fc.property(fc.array(lineArb, { minLength: 1, maxLength: 12 }), fc.nat(), fc.nat(), fc.boolean(), (lines, a, b, crlf) => {
       const from = (a % lines.length) + 1;
@@ -46,48 +63,48 @@ describe("hashLines (source pin)", () => {
   });
 });
 
-// Generated Lean claims: names, sentences and statements with nested brackets, ":=" inside brackets and arrows.
-const ident = fc.stringMatching(/^[a-z][a-z0-9_]{0,8}$/).filter((s) => !/_(witness|rejects)$/.test(s) && !["by", "fun", "theorem"].includes(s));
-const word = fc.constantFrom("x", "y", "0", "≤", "→", "∀", "n", ",", "+", "=", "(x : Int)", "[a, b]", "(fun z => let w := z; w)", "{ v := 1 }");
-const statementArb = fc.array(word, { minLength: 1, maxLength: 8 }).map((ws) => `: ${ws.join(" ")}`);
-const sentenceArb = fc.array(fc.constantFrom("The", "cap", "holds", "never", "more", "than", "price."), { minLength: 1, maxLength: 6 }).map((w) => w.join(" "));
-const claimsArb = fc.uniqueArray(fc.record({ name: ident, sentence: sentenceArb, statement: statementArb }), { selector: (c) => c.name, minLength: 1, maxLength: 4 });
-const leanSource = (cs: { name: string; sentence: string; statement: string }[], sep: string) =>
-  `import Foo\n-- a comment with theorem fake : x := y\nnamespace N\n\n` +
-  cs.map((c) => `/-- ${c.sentence} -/${sep}theorem ${c.name}${sep}${c.statement.replace(/ /g, sep)} := by\n  simp -- := here\n\n`).join("") + "end N\n";
-
-describe("readTheorems (claims from Lean source)", () => {
-  test("reads back each name, sentence and statement", () => {
-    fc.assert(fc.property(claimsArb, (cs) => {
-      const got = readTheorems(leanSource(cs, " "));
-      expect(got.map((t) => [t.name, t.sentence, t.statement])).toEqual(cs.map((c) => [c.name, c.sentence, c.statement]));
+describe("statement hash and approval (layout.md)", () => {
+  const text = fc.string({ unit: fc.constantFrom("a", "≤", " ", "\n", "(", "@", "x"), maxLength: 20 });
+  test("is sha256 of the folded sentence, a newline and the folded explicit statement", () => {
+    fc.assert(fc.property(text, text, (sentence, explicit) => {
+      const fold = (x: string) => x.split(/\s+/).filter(Boolean).join(" ");
+      expect(statementHash(sentence, explicit)).toBe(sha256(`${fold(sentence)}\n${fold(explicit)}`));
     }));
-  });
-
-  test("statement hash ignores reformatting and changes with any word of the sentence or statement", () => {
-    fc.assert(fc.property(claimsArb, (cs) => {
-      const a = readTheorems(leanSource(cs, " "));
-      const b = readTheorems(leanSource(cs, "\n    "));
-      expect(b.map(statementHash)).toEqual(a.map(statementHash));
-      const edited = readTheorems(leanSource(cs.map((c, i) => (i === 0 ? { ...c, statement: c.statement + " ∧ True" } : c)), " "));
-      expect(statementHash(edited[0])).not.toBe(statementHash(a[0]));
-      const reworded = readTheorems(leanSource(cs.map((c, i) => (i === 0 ? { ...c, sentence: c.sentence + " Always" } : c)), " "));
-      expect(statementHash(reworded[0])).not.toBe(statementHash(a[0]));
-    }));
-  });
-
-  test("a claim without a doc comment has no sentence; a statement with no := is a setup error", () => {
-    expect(readTheorems("/-- first -/\ntheorem a : True := trivial\ntheorem b : True := trivial")[1].sentence).toBeUndefined();
-    expect(() => readTheorems("theorem broken : True")).toThrow(SetupError);
   });
 
   test("approval is approved for the recorded hash, changed for another, awaiting for none", () => {
-    fc.assert(fc.property(claimsArb, (cs) => {
-      const [t] = readTheorems(leanSource(cs, " "));
-      expect(approvalOf(t, { [t.name]: statementHash(t) })).toBe("approved");
-      expect(approvalOf(t, { [t.name]: sha256("other") })).toBe("changed");
-      expect(approvalOf(t, {})).toBe("awaiting");
+    fc.assert(fc.property(text, text, (sentence, explicit) => {
+      const rec = (hash: string) => ({ "N.t": undefined, t: { hash, by: "Owner", date: "2026-12-01" } });
+      expect(approvalOf("N.t", sentence, explicit, rec(statementHash(sentence, explicit)) as never)).toBe("approved");
+      expect(approvalOf("N.t", sentence, explicit, rec(sha256("other")) as never)).toBe("changed");
+      expect(approvalOf("N.t", sentence, explicit, {})).toBe("awaiting");
     }));
+  });
+});
+
+describe("outputLines", () => {
+  test("lines with and without a trailing newline, LF or CRLF, read the same", () => {
+    fc.assert(fc.property(fc.array(fc.stringMatching(/^[a-z0-9{}":,]*$/), { minLength: 1, maxLength: 8 }), fc.boolean(), fc.boolean(), (lines, trailing, crlf) => {
+      fc.pre(trailing || lines[lines.length - 1] !== "");
+      const nl = crlf ? "\r\n" : "\n";
+      expect(outputLines(lines.join(nl) + (trailing ? nl : ""))).toEqual(lines);
+    }));
+    expect(outputLines("")).toEqual([]);
+  });
+});
+
+describe("isLeanVersion and leanExe", () => {
+  test("accepts exactly 4.34.1", () => {
+    expect(isLeanVersion("Lean (version 4.34.1, arm64-apple-darwin, commit abc)")).toBe(true);
+    expect(isLeanVersion("Lake version 5.0.0-src (Lean version 4.34.1)")).toBe(true);
+    for (const v of ["4.34.10", "4.34.11", "4.34.1-rc1", "4.34.1.2", "4.34.0", "14.34.1"]) expect(isLeanVersion(`Lean (version ${v}, x)`), v).toBe(false);
+  });
+  test("reads the root and exe name of the named [[lean_exe]]", () => {
+    const toml = 'name = "x"\n[[lean_lib]]\nname = "L"\n[[lean_exe]]\nname = "a"\nroot = "A.Main"\n[[lean_exe]]\nname = "b"\nroot = "B.Main"\nexeName = "bee"\n';
+    expect(leanExe(toml, "a")).toEqual({ root: "A.Main", exeName: "a" });
+    expect(leanExe(toml, "b")).toEqual({ root: "B.Main", exeName: "bee" });
+    expect(leanExe(toml, "L")).toBeUndefined();
+    expect(leanExe('[[lean_exe]]\nname = "c"\n', "c")).toBeUndefined();
   });
 });
 
@@ -137,36 +154,79 @@ describe("compareOutputs (JSON lines)", () => {
 });
 
 describe("exitCode", () => {
-  test("2 when any error, else 1 when any finding, else 0", () => {
+  // The documented table (SKILL.md "Exit codes"): any error gives 2; no error and any finding gives 1; else 0.
+  test.each<[Outcome[], number]>([
+    [[], 0], [["ok"], 0], [["ok", "ok"], 0], [["finding"], 1], [["ok", "finding"], 1], [["error"], 2],
+    [["finding", "error"], 2], [["error", "finding"], 2], [["ok", "error", "ok"], 2],
+  ])("%j gives %d", (os, code) => expect(exitCode(os)).toBe(code));
+  test("does not depend on order", () => {
     fc.assert(fc.property(fc.array(fc.constantFrom<Outcome>("ok", "finding", "error")), (os) => {
-      expect(exitCode(os)).toBe(os.includes("error") ? 2 : os.includes("finding") ? 1 : 0);
+      expect(exitCode([...os].reverse())).toBe(exitCode(os));
+      expect(exitCode([...os].sort())).toBe(exitCode(os));
     }));
   });
 });
 
 describe("checkManifest", () => {
-  const good = () => ({ format: "lean-check", version: 1, targets: { t: { rule: "r", source: { file: "a.ts", from: 1, to: 2 }, spec: "S.lean", generator: ["g"], real: ["r"], model: ["m"], wrong: { w: ["w"] }, approved: {} } } });
+  const good = () => ({ format: "lean-check", version: 1, targets: { t: {
+    rule: "r", source: { file: "a.ts", from: 1, to: 2 }, spec: "lean-check/lean/S.lean",
+    model: { function: "N.f", runner: "f-model", wrongModule: "N.Wrong" }, generator: ["g"], real: ["r"], wrong: { w: ["w"] }, approved: {},
+  } } });
   test("accepts the documented shape and names the bad field otherwise", () => {
     expect(() => checkManifest(good())).not.toThrow();
     const cases: [(m: any) => void, RegExp][] = [
       [(m) => (m.version = 2), /bad version: 2/],
       [(m) => (m.format = "x"), /bad format/],
+      [(m) => (m.targets = []), /bad targets/],
+      [(m) => (m.targets["a b"] = m.targets.t), /bad target name: "a b"/],
       [(m) => (m.targets.t.wrong = {}), /bad targets.t.wrong/],
       [(m) => (m.targets.t.real = []), /bad targets.t.real/],
+      [(m) => (m.targets.t.real = ["x", 3]), /bad targets.t.real/],
       [(m) => (m.targets.t.source.to = 0), /bad targets.t.source/],
+      [(m) => (m.targets.t.source.sha256 = "abc"), /bad targets.t.source.sha256/],
+      [(m) => (m.targets.t.spec = "S.txt"), /bad targets.t.spec/],
+      [(m) => (m.targets.t.model = ["x"]), /bad targets.t.model/],
+      [(m) => (m.targets.t.model.function = "a b"), /bad targets.t.model.function/],
+      [(m) => (m.targets.t.model.runner = "a/b"), /bad targets.t.model.runner/],
       [(m) => (m.targets.t.approved.x = "nothex"), /bad targets.t.approved.x/],
+      [(m) => (m.targets.t.approved.x = { hash: "a".repeat(64), date: "2026-12-01" }), /bad targets.t.approved.x/],
     ];
     for (const [edit, msg] of cases) {
       const m = good(); edit(m);
       expect(() => checkManifest(m)).toThrow(msg);
     }
+    const m = good(); delete (m.targets.t as any).approved;
+    expect(checkManifest(m).targets.t.approved).toEqual({});
+  });
+  test("checkSource needs only the source", () => {
+    const raw = { format: "lean-check", version: 1, targets: { t: { source: { file: "a.ts", from: 2, to: 3 } } } };
+    expect(checkSource(raw, "t")).toEqual({ file: "a.ts", from: 2, to: 3 });
+    expect(() => checkSource(raw, "u")).toThrow(/bad targets.u/);
   });
 });
 
-// ---- end to end, with stand-in project commands, a stand-in lean and lake, and a stand-in statechart
+// ---- end to end, with stand-in project commands, a stand-in lean and lake, and a stand-in statechart.
+// The stand-in lake answers `lake env lean --run Inspect.lean ...` with lean-check/lean/inspect.json, written here
+// in the shape Inspect.lean prints for a real claim with a derived, matching companion (no `True` companions).
+
+const claimFacts = () => ({
+  format: "lean-check-inspect", version: 1, wrongFunctions: ["N.Wrong.triple"],
+  runner: { mainInModule: true, reachesModel: true }, unsafe: [] as { name: string; kind: string }[],
+  theorems: [
+    { name: "N.f_doubles", line: 2, doc: "f doubles.", claim: true, mentionsModel: true,
+      statement: "∀ (x : Int), 0 ≤ x → N.f x = x + x",
+      explicit: "∀ (x : Int), @LE.le Int Int.instLEInt 0 x → @Eq Int (N.f x) (@HAdd.hAdd Int Int Int (@instHAdd Int Int.instAdd) x x)",
+      witness: { needed: true, name: "N.f_doubles_witness", expected: "∃ x, 0 ≤ x", present: true, matches: true },
+      rejects: { name: "N.f_doubles_rejects", expected: "¬∀ (x : Int), 0 ≤ x → N.Wrong.triple x = x + x", present: true, matches: true, wrong: ["N.Wrong.triple"] } },
+    { name: "N.f_doubles_witness", line: 5, doc: null, claim: false, statement: "∃ x, 0 ≤ x", explicit: "Exists fun x => 0 ≤ x" },
+    { name: "N.f_doubles_rejects", line: 7, doc: null, claim: false, statement: "¬∀ (x : Int), 0 ≤ x → N.Wrong.triple x = x + x", explicit: "Not ..." },
+  ],
+});
+type FactsJson = ReturnType<typeof claimFacts>;
 
 type Run = { code: number; out: string };
-function project(): { dir: string; run: (...args: string[]) => Run; write: (p: string, s: string) => void } {
+type Project = { dir: string; run: (...args: string[]) => Run; write: (p: string, s: string, mode?: number) => void; facts: (f: (x: FactsJson) => void) => void };
+function project(): Project {
   const base = temp();
   // The tool finds statechart beside its own folder: copy it and put a stand-in statechart next to it.
   cpSync(scripts, join(base, "skills/lean-check/scripts"), { recursive: true });
@@ -180,29 +240,44 @@ printf '# %s\\n\\nClean.\\n' "$2" > "$out/report.md"
 `, 0o755);
   const bin = join(base, "bin");
   write(join(bin, "lean"), "#!/bin/sh\necho 'Lean (version 4.34.1, stand-in)'\n", 0o755);
-  write(join(bin, "lake"), "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'Lake version 5.0.0 (Lean version 4.34.1)'; exit 0; fi\nif [ -f BUILD_FAIL ]; then echo 'error: Spec.lean:3:2: type mismatch'; exit 1; fi\n", 0o755);
+  write(join(bin, "lake"), [
+    "#!/bin/sh",
+    "case \"$1\" in",
+    "  --version) echo 'Lake version 5.0.0 (Lean version 4.34.1)' ;;",
+    "  build) if [ -f BUILD_FAIL ]; then echo 'error: Spec.lean:3:2: type mismatch'; exit 1; fi ;;",
+    "  env) cat inspect.json ;;",
+    "esac", ""].join("\n"), 0o755);
   const dir = join(base, "proj");
-  const w = (p: string, s: string) => write(join(dir, p), s);
+  const w = (p: string, s: string, mode = 0o644) => write(join(dir, p), s, mode);
   w("src/f.ts", "// header\nexport const f = (x: number) => x * 2;\n// footer\n");
   w("gen.mjs", "for (let i = -3; i <= 3; i++) console.log(JSON.stringify({ x: i }));\n");
   // Runner: node runner.mjs FACTOR reads {x} lines and prints {y: x*FACTOR}.
   w("runner.mjs", "import { readFileSync } from 'node:fs';\nconst k = Number(process.argv[2]);\nfor (const l of readFileSync(0, 'utf8').split('\\n')) if (l) console.log(JSON.stringify({ y: JSON.parse(l).x * k }));\n");
-  w("lean-check/lean/lakefile.toml", "name = \"x\"\n");
-  w("lean-check/lean/S.lean", "/-- f doubles. -/\ntheorem f_doubles (x : Int) : 2 * x = x + x := by omega\ntheorem f_doubles_witness : True := trivial\ntheorem f_doubles_rejects : True := trivial\n");
+  w("lean-check/lean/lakefile.toml", 'name = "x"\n\n[[lean_exe]]\nname = "f-model"\nroot = "N.Main"\n');
+  // The model runner binary that lake would build: doubles, like the real code.
+  w("lean-check/lean/.lake/build/bin/f-model", `#!/bin/sh\nexec node "${dir}/runner.mjs" 2\n`, 0o755);
+  w("lean-check/lean/N/S.lean", "/-- f doubles. -/\ntheorem f_doubles (x : Int) (h : 0 ≤ x) : f x = x + x := by omega\n");
+  w("lean-check/lean/inspect.json", JSON.stringify(claimFacts()));
   w("lean-check/manifest.json", JSON.stringify({ format: "lean-check", version: 1, targets: { f: {
-    rule: "f doubles its input.", source: { file: "src/f.ts", from: 2, to: 2 }, spec: "lean-check/lean/S.lean",
-    generator: ["node", "gen.mjs"], real: ["node", "runner.mjs", "2"], model: ["node", "runner.mjs", "2"], wrong: { triple: ["node", "runner.mjs", "3"] }, approved: {},
+    rule: "f doubles its input.", source: { file: "src/f.ts", from: 2, to: 2 }, spec: "lean-check/lean/N/S.lean",
+    model: { function: "N.f", runner: "f-model", wrongModule: "N.Wrong" },
+    generator: ["node", "gen.mjs"], real: ["node", "runner.mjs", "2"], wrong: { triple: ["node", "runner.mjs", "3"] }, approved: {},
   } } }, null, 2));
   const run = (...args: string[]): Run => {
     const r = spawnSync(join(base, "skills/lean-check/scripts/lean-check"), args, { cwd: dir, encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
     return { code: r.status ?? -1, out: r.stdout + r.stderr };
   };
-  return { dir, run, write: w };
+  const facts = (f: (x: FactsJson) => void) => {
+    const x = JSON.parse(readFileSync(join(dir, "lean-check/lean/inspect.json"), "utf8")); f(x);
+    writeFileSync(join(dir, "lean-check/lean/inspect.json"), JSON.stringify(x));
+  };
+  return { dir, run, write: w, facts };
 }
 const editManifest = (dir: string, f: (t: any) => void) => {
   const p = join(dir, "lean-check/manifest.json");
   const m = JSON.parse(readFileSync(p, "utf8")); f(m.targets.f); writeFileSync(p, JSON.stringify(m));
 };
+const modelFactor = (p: Project, k: number) => p.write("lean-check/lean/.lake/build/bin/f-model", `#!/bin/sh\nexec node "${p.dir}/runner.mjs" ${k}\n`, 0o755);
 
 describe("compare (end to end with stand-in commands)", () => {
   test("holds when model and real agree and every wrong version differs", () => {
@@ -215,7 +290,7 @@ describe("compare (end to end with stand-in commands)", () => {
 
   test("a model that differs gives exit 1 with input, real output and model output", () => {
     const p = project();
-    editManifest(p.dir, (t) => (t.model = ["node", "runner.mjs", "-2"]));
+    modelFactor(p, -2);
     const r = p.run("compare", "f");
     expect(r.code).toBe(1);
     expect(r.out).toContain('input {"x":-3}');
@@ -231,17 +306,18 @@ describe("compare (end to end with stand-in commands)", () => {
     expect(r.out).toContain("wrong version same survived");
   });
 
-  test("a missing command, a non-JSON line, a wrong line count and a failing command each stop with exit 2", { timeout: 20000 }, () => {
-    const cases: [(t: any) => void, RegExp][] = [
-      [(t) => (t.model = ["no-such-command-xyz"]), /command not found: no-such-command-xyz/],
-      [(t) => (t.real = ["node", "-e", "console.log('hello')"]), /real code: printed 1 lines for 7 inputs/],
-      [(t) => (t.model = ["node", "-e", "require('fs').readFileSync(0,'utf8').trim().split('\\n').forEach(() => console.log('{nope'))"]), /model: line 1 is not JSON/],
-      [(t) => (t.generator = ["node", "-e", "console.log('not json')"]), /generator: line 1 is not JSON/],
-      [(t) => (t.real = ["node", "-e", "process.exit(3)"]), /real code: .* exited 3/],
+  test("a missing command, a non-JSON line, a wrong line count and a failing command each stop with exit 2", { timeout: 30000 }, () => {
+    const cases: [(p: Project) => void, RegExp][] = [
+      [(p) => editManifest(p.dir, (t) => (t.real = ["no-such-command-xyz"])), /command not found: no-such-command-xyz/],
+      [(p) => editManifest(p.dir, (t) => (t.real = ["node", "-e", "console.log('hello')"])), /real code: printed 1 lines for 7 inputs/],
+      [(p) => p.write("lean-check/lean/.lake/build/bin/f-model", "#!/bin/sh\ncat >/dev/null; for i in 1 2 3 4 5 6 7; do echo '{nope'; done\n", 0o755), /model: line 1 is not JSON/],
+      [(p) => editManifest(p.dir, (t) => (t.generator = ["node", "-e", "console.log('not json')"])), /generator: line 1 is not JSON/],
+      [(p) => editManifest(p.dir, (t) => (t.real = ["node", "-e", "process.exit(3)"])), /real code: .* exited 3/],
+      [(p) => editManifest(p.dir, (t) => (t.model.runner = "other")), /no \[\[lean_exe\]\] named "other"/],
     ];
     for (const [edit, msg] of cases) {
       const p = project();
-      editManifest(p.dir, edit);
+      edit(p);
       const r = p.run("compare", "f");
       expect(r.out).toMatch(msg);
       expect(r.code).toBe(2);
@@ -253,7 +329,7 @@ describe("check (end to end with stand-ins)", () => {
   const ready = () => {
     const p = project();
     expect(p.run("pin", "f").code).toBe(0);
-    expect(p.run("approve", "f", "f_doubles").code).toBe(0);
+    expect(p.run("approve", "f", "f_doubles", "--by", "Owner").code).toBe(0);
     return p;
   };
 
@@ -263,17 +339,25 @@ describe("check (end to end with stand-ins)", () => {
     expect(r.out).toContain("check: everything holds");
     expect(r.code).toBe(0);
     for (const f of ["lemmas.mmd", "proof.mmd", "report.md"]) expect(existsSync(join(p.dir, "lean-check/audit/f/f_doubles", f))).toBe(true);
-    expect(JSON.parse(readFileSync(join(p.dir, "lean-check/audit/f/verdicts.json"), "utf8")).theorems.f_doubles.verdict).toBe("clean");
+    // Every theorem Lean lists is audited, companions too.
+    expect(Object.keys(JSON.parse(readFileSync(join(p.dir, "lean-check/audit/f/verdicts.json"), "utf8")).theorems)).toEqual(["f_doubles", "f_doubles_witness", "f_doubles_rejects"]);
   });
 
-  const findings: [string, (p: ReturnType<typeof project>) => void, RegExp][] = [
-      ["drift", (p) => p.write("src/f.ts", "// header\nexport const f = (x: number) => x * 3;\n// footer\n"), /f: source lines src\/f.ts:2-2 changed since pin/],
-      ["changed statement", (p) => p.write("lean-check/lean/S.lean", readFileSync(join(p.dir, "lean-check/lean/S.lean"), "utf8").replace("2 * x", "x * 2")), /claim f_doubles changed after approval/],
-      ["sorry", (p) => p.write("lean-check/lean/S.lean", readFileSync(join(p.dir, "lean-check/lean/S.lean"), "utf8").replace("by omega", "by sorry")), /audit of f_doubles is not clean: Unproven gap/],
-      ["missing companion", (p) => p.write("lean-check/lean/S.lean", readFileSync(join(p.dir, "lean-check/lean/S.lean"), "utf8").replace(/theorem f_doubles_rejects.*\n/, "")), /has no companion f_doubles_rejects/],
-      ["failed build", (p) => p.write("lean-check/lean/BUILD_FAIL", ""), /Lean build failed/],
-      ["model differs", (p) => editManifest(p.dir, (t) => (t.model = ["node", "runner.mjs", "-2"])), /model and real code differ on 6 of 7 cases/],
-      ["survivor", (p) => editManifest(p.dir, (t) => (t.wrong.same = ["node", "runner.mjs", "2"])), /wrong version same survived/],
+  const findings: [string, (p: Project) => void, RegExp][] = [
+    ["drift", (p) => p.write("src/f.ts", "// header\nexport const f = (x: number) => x * 3;\n// footer\n"), /f: source lines src\/f.ts:2-2 changed since pin/],
+    ["explicit statement changed", (p) => p.facts((x) => (x.theorems[0].explicit += " extra")), /claim f_doubles changed after approval/],
+    ["sentence changed", (p) => p.facts((x) => (x.theorems[0].doc = "f triples.")), /claim f_doubles changed after approval/],
+    ["sorry", (p) => p.write("lean-check/lean/N/S.lean", "theorem f_doubles : True := by sorry\n"), /audit of f_doubles is not clean: Unproven gap/],
+    ["missing companion", (p) => p.facts((x) => (x.theorems[0].rejects!.present = false)), /has no companion f_doubles_rejects/],
+    ["companion with another statement", (p) => p.facts((x) => (x.theorems[0].witness!.matches = false)), /companion f_doubles_witness does not state the derived witness/],
+    ["rejects with another statement", (p) => p.facts((x) => (x.theorems[0].rejects!.matches = false)), /companion f_doubles_rejects is not "not f_doubles"/],
+    ["claim without the model", (p) => p.facts((x) => (x.theorems[0].mentionsModel = false)), /claim f_doubles does not mention the model function N.f/],
+    ["runner misses the model", (p) => p.facts((x) => (x.runner.reachesModel = false)), /main does not reach the model function N.f/],
+    ["implemented_by reached", (p) => p.facts((x) => x.unsafe.push({ name: "N.f", kind: "implemented_by (or partial)" })), /N.f is implemented_by/],
+    ["approved claim gone", (p) => p.facts((x) => { x.theorems[0].name = "N.f_other"; }), /approved claim f_doubles is gone/],
+    ["failed build", (p) => p.write("lean-check/lean/BUILD_FAIL", ""), /Lean build failed/],
+    ["model differs", (p) => modelFactor(p, -2), /model and real code differ on 6 of 7 cases/],
+    ["survivor", (p) => editManifest(p.dir, (t) => (t.wrong.same = ["node", "runner.mjs", "2"])), /wrong version same survived/],
   ];
   test.each(findings)("a finding gives exit 1 and is named: %s", (label, breakIt, msg) => {
     const p = ready();
@@ -283,21 +367,37 @@ describe("check (end to end with stand-ins)", () => {
     expect(r.code, label).toBe(1);
   }, 20000);
 
-  test("an unapproved claim is awaiting approval and fails the check", () => {
+  test("an unapproved claim is awaiting approval and fails the check; statements shows who approved", () => {
     const p = project();
     p.run("pin", "f");
     const r = p.run("check");
     expect(r.out).toContain("claim f_doubles is awaiting approval");
     expect(r.code).toBe(1);
-    expect(JSON.parse(p.run("statements", "f", "--json").out)[0]).toMatchObject({ theorem: "f_doubles", sentence: "f doubles.", approval: "awaiting" });
+    expect(JSON.parse(p.run("statements", "f", "--json").out)[0]).toMatchObject({ theorem: "f_doubles", sentence: "f doubles.", approval: "awaiting", approvedBy: null });
+    p.run("approve", "f", "f_doubles", "--by", "Owner");
+    expect(JSON.parse(p.run("statements", "f", "--json").out)[0]).toMatchObject({ approval: "approved", approvedBy: "Owner" });
   });
 
-  test("usage and setup errors exit 2 and name the operation and the bad value", () => {
+  test("usage and setup errors exit 2 and name the operation and the bad value; pin needs only the source", () => {
     const p = ready();
     expect(p.run("compare", "nope")).toMatchObject({ code: 2, out: expect.stringContaining('compare: unknown target "nope"') });
-    expect(p.run("approve", "f", "missing")).toMatchObject({ code: 2, out: expect.stringContaining('approve: no claim "missing"') });
+    expect(p.run("approve", "f", "missing", "--by", "Owner")).toMatchObject({ code: 2, out: expect.stringContaining('approve: no claim "missing"') });
+    expect(p.run("approve", "f", "f_doubles")).toMatchObject({ code: 2, out: expect.stringContaining("approve: --by NAME is missing") });
     expect(p.run("frobnicate")).toMatchObject({ code: 2, out: expect.stringContaining('unknown command "frobnicate"') });
-    editManifest(p.dir, (t) => (t.source.from = 0));
+    editManifest(p.dir, (t) => (t.source.file = "src"));
+    expect(p.run("pin", "f")).toMatchObject({ code: 2, out: expect.stringContaining("pin: read source") });
+    editManifest(p.dir, (t) => { t.source = { file: "src/f.ts", from: 0, to: 1 }; });
     expect(p.run("check")).toMatchObject({ code: 2, out: expect.stringContaining("bad targets.f.source") });
+    const q = project();
+    q.write("lean-check/manifest.json", JSON.stringify({ format: "lean-check", version: 1, targets: { f: { source: { file: "src/f.ts", from: 2, to: 2 } } } }));
+    expect(q.run("pin", "f").code).toBe(0);
+  });
+
+  test("a file-system error is exit 2, never 1", () => {
+    const p = ready();
+    chmodSync(join(p.dir, "lean-check/manifest.json"), 0o444);
+    const r = p.run("approve", "f", "f_doubles", "--by", "Owner");
+    chmodSync(join(p.dir, "lean-check/manifest.json"), 0o644);
+    expect(r).toMatchObject({ code: 2, out: expect.stringContaining("write manifest") });
   });
 });

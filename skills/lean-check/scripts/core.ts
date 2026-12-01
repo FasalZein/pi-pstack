@@ -10,8 +10,7 @@ export const sha256 = (text: string): string => createHash("sha256").update(text
 
 /** Lines from..to (1-based, inclusive) without line endings, or undefined when the range is not inside the text. */
 export function sliceLines(text: string, from: number, to: number): string | undefined {
-  const lines = text.split("\n").map((l) => (l.endsWith("\r") ? l.slice(0, -1) : l));
-  if (text.endsWith("\n")) lines.pop();
+  const lines = outputLines(text);
   if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from || to > lines.length) return undefined;
   return lines.slice(from - 1, to).join("\n");
 }
@@ -21,75 +20,20 @@ export function hashLines(text: string, from: number, to: number): string | unde
   return slice === undefined ? undefined : sha256(slice);
 }
 
-const fold = (s: string) => s.replace(/\s+/g, " ").trim();
-
-export type Theorem = { name: string; sentence: string | undefined; statement: string; line: number };
-
-/** Replaces comments and string literals with spaces (keeping line breaks), so that brackets and keywords inside them are not read. */
-function blank(src: string): string {
-  let out = "";
-  let i = 0;
-  while (i < src.length) {
-    if (src.startsWith("--", i)) {
-      while (i < src.length && src[i] !== "\n") { out += " "; i++; }
-    } else if (src.startsWith("/-", i)) {
-      let depth = 0;
-      do {
-        if (src.startsWith("/-", i)) { depth++; out += "  "; i += 2; }
-        else if (src.startsWith("-/", i)) { depth--; out += "  "; i += 2; }
-        else { out += src[i] === "\n" ? "\n" : " "; i++; }
-      } while (depth > 0 && i < src.length);
-    } else if (src[i] === '"') {
-      out += " "; i++;
-      while (i < src.length && src[i] !== '"') {
-        if (src[i] === "\\") { out += " "; i++; }
-        out += src[i] === "\n" ? "\n" : " "; i++;
-      }
-      out += " "; i++;
-    } else { out += src[i]; i++; }
-  }
-  return out;
-}
-
-/** Reads every `theorem` in a Lean file: its name, the doc comment just above it, and its statement up to the first `:=` outside brackets. */
-export function readTheorems(src: string): Theorem[] {
-  const clean = blank(src);
-  const found: Theorem[] = [];
-  const head = /(^|[\s\]])theorem\s+([^\s:({\[⦃]+)/g;
-  for (let m = head.exec(clean); m; m = head.exec(clean)) {
-    const name = m[2];
-    const start = m.index + m[0].length;
-    let depth = 0;
-    let end = -1;
-    for (let i = start; i < clean.length; i++) {
-      const c = clean[i];
-      if ("([{⦃⟨".includes(c)) depth++;
-      else if (")]}⦄⟩".includes(c)) depth--;
-      else if (depth === 0 && c === ":" && clean[i + 1] === "=") { end = i; break; }
-    }
-    if (end < 0) throw new SetupError(`read theorem ${name}: no ":=" after its statement`);
-    const statement = fold(src.slice(start, end));
-    // The doc comment: the last /-- ... -/ that ends right before the keyword and its modifiers.
-    const before = src.slice(0, m.index + m[1].length);
-    const open = before.lastIndexOf("/--");
-    const doc = open < 0 ? null : before.slice(open).match(/^\/--([\s\S]*?)-\/\s*(?:@\[[^\]]*\]\s*)?(?:(?:private|protected|noncomputable)\s+)*$/);
-    const line = src.slice(0, m.index + m[1].length).split("\n").length;
-    found.push({ name, sentence: doc ? fold(doc[1]) : undefined, statement, line });
-    head.lastIndex = end;
-  }
-  return found;
-}
+export const fold = (s: string) => s.replace(/\s+/g, " ").trim();
 
 export const isCompanion = (name: string) => /_(witness|rejects)$/.test(name);
 export const shortName = (name: string) => name.split(".").pop() as string;
 
-export const statementHash = (t: Theorem) => sha256(`${fold(t.sentence ?? "")}\n${fold(t.statement)}`);
+/** Statement hash (layout.md): sha256 of the folded sentence, a newline, and the folded fully explicit statement Lean printed. */
+export const statementHash = (sentence: string, explicit: string) => sha256(`${fold(sentence)}\n${fold(explicit)}`);
 
+export type ApprovalRecord = { hash: string; by: string; date: string };
 export type Approval = "approved" | "changed" | "awaiting";
-export function approvalOf(t: Theorem, approved: Record<string, string>): Approval {
-  const recorded = approved[shortName(t.name)];
+export function approvalOf(name: string, sentence: string, explicit: string, approved: Record<string, ApprovalRecord>): Approval {
+  const recorded = approved[shortName(name)];
   if (recorded === undefined) return "awaiting";
-  return recorded === statementHash(t) ? "approved" : "changed";
+  return recorded.hash === statementHash(sentence, explicit) ? "approved" : "changed";
 }
 
 /** Structural equality of parsed JSON: object key order does not matter, array order does. */
@@ -145,48 +89,96 @@ export const exitCode = (outcomes: Outcome[]): 0 | 1 | 2 =>
   outcomes.includes("error") ? 2 : outcomes.includes("finding") ? 1 : 0;
 
 export type Command = string[];
+export type Source = { file: string; from: number; to: number; sha256?: string };
 export type Target = {
   rule: string;
-  source: { file: string; from: number; to: number; sha256?: string };
+  source: Source;
   spec: string;
+  model: { function: string; runner: string; wrongModule: string };
   generator: Command;
   real: Command;
-  model: Command;
   wrong: Record<string, Command>;
-  approved: Record<string, string>;
+  approved: Record<string, ApprovalRecord>;
 };
 export type Manifest = { format: "lean-check"; version: 1; targets: Record<string, Target> };
 
 const isCommand = (v: unknown): v is Command => Array.isArray(v) && v.length > 0 && v.every((s) => typeof s === "string" && s !== "");
+const isLeanName = (v: unknown): v is string => typeof v === "string" && /^[^\s.]+(\.[^\s.]+)*$/.test(v);
+const bad = (field: string, value: unknown): never => {
+  throw new SetupError(`read lean-check/manifest.json: bad ${field}: ${JSON.stringify(value)}`);
+};
 
-/** Validates a parsed manifest. Every problem is a setup error naming the field and its value. */
-export function checkManifest(raw: unknown): Manifest {
-  const bad = (field: string, value: unknown): never => {
-    throw new SetupError(`read lean-check/manifest.json: bad ${field}: ${JSON.stringify(value)}`);
-  };
-  if (!raw || typeof raw !== "object") bad("manifest", raw);
+/** Checks the format, the version and that the target exists; returns the raw targets. */
+function checkHead(raw: unknown): Record<string, unknown> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) bad("manifest", raw);
   const m = raw as Record<string, unknown>;
   if (m.format !== FORMAT.format) bad("format", m.format);
   if (m.version !== FORMAT.version) bad("version", m.version);
   if (!m.targets || typeof m.targets !== "object" || Array.isArray(m.targets)) bad("targets", m.targets);
-  for (const [name, t] of Object.entries(m.targets as Record<string, unknown>)) {
-    if (!/^[A-Za-z0-9_-]+$/.test(name)) bad("target name", name);
-    if (!t || typeof t !== "object") bad(`targets.${name}`, t);
+  for (const name of Object.keys(m.targets as object)) if (!/^[A-Za-z0-9_-]+$/.test(name)) bad("target name", name);
+  return m.targets as Record<string, unknown>;
+}
+
+/** Validates only a target's source: all that pin needs. */
+export function checkSource(raw: unknown, name: string): Source {
+  const t = checkHead(raw)[name];
+  if (!t || typeof t !== "object") bad(`targets.${name}`, t);
+  const s = (t as Record<string, unknown>).source as Record<string, unknown> | undefined;
+  if (!s || typeof s !== "object" || typeof s.file !== "string" || s.file === "" || !Number.isInteger(s.from) || !Number.isInteger(s.to) || (s.from as number) < 1 || (s.to as number) < (s.from as number))
+    bad(`targets.${name}.source`, s);
+  if (s!.sha256 !== undefined && (typeof s!.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(s!.sha256))) bad(`targets.${name}.source.sha256`, s!.sha256);
+  return s as unknown as Source;
+}
+
+/** Validates a parsed manifest. Every problem is a setup error naming the field and its value. */
+export function checkManifest(raw: unknown): Manifest {
+  const targets = checkHead(raw);
+  for (const [name, t] of Object.entries(targets)) {
+    checkSource(raw, name);
     const x = t as Record<string, unknown>;
     if (typeof x.rule !== "string" || x.rule.trim() === "") bad(`targets.${name}.rule`, x.rule);
-    const s = x.source as Record<string, unknown> | undefined;
-    if (!s || typeof s.file !== "string" || !Number.isInteger(s.from) || !Number.isInteger(s.to) || (s.from as number) < 1 || (s.to as number) < (s.from as number))
-      bad(`targets.${name}.source`, s);
-    if (s!.sha256 !== undefined && (typeof s!.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(s!.sha256))) bad(`targets.${name}.source.sha256`, s!.sha256);
     if (typeof x.spec !== "string" || !x.spec.endsWith(".lean")) bad(`targets.${name}.spec`, x.spec);
-    for (const f of ["generator", "real", "model"]) if (!isCommand(x[f])) bad(`targets.${name}.${f}`, x[f]);
+    const mo = x.model as Record<string, unknown> | undefined;
+    if (!mo || typeof mo !== "object" || Array.isArray(mo)) bad(`targets.${name}.model`, mo);
+    if (!isLeanName(mo!.function)) bad(`targets.${name}.model.function`, mo!.function);
+    if (typeof mo!.runner !== "string" || !/^[A-Za-z0-9_-]+$/.test(mo!.runner)) bad(`targets.${name}.model.runner`, mo!.runner);
+    if (!isLeanName(mo!.wrongModule)) bad(`targets.${name}.model.wrongModule`, mo!.wrongModule);
+    for (const f of ["generator", "real"]) if (!isCommand(x[f])) bad(`targets.${name}.${f}`, x[f]);
     const w = x.wrong as Record<string, unknown> | undefined;
     if (!w || typeof w !== "object" || Array.isArray(w) || Object.keys(w).length === 0) bad(`targets.${name}.wrong`, w);
     for (const [k, c] of Object.entries(w!)) if (!isCommand(c)) bad(`targets.${name}.wrong.${k}`, c);
     if (x.approved === undefined) x.approved = {};
     const a = x.approved as Record<string, unknown>;
-    if (typeof a !== "object" || Array.isArray(a)) bad(`targets.${name}.approved`, a);
-    for (const [k, h] of Object.entries(a)) if (typeof h !== "string" || !/^[0-9a-f]{64}$/.test(h)) bad(`targets.${name}.approved.${k}`, h);
+    if (!a || typeof a !== "object" || Array.isArray(a)) bad(`targets.${name}.approved`, a);
+    for (const [k, r] of Object.entries(a)) {
+      const rec = r as Record<string, unknown>;
+      if (!rec || typeof rec !== "object" || typeof rec.hash !== "string" || !/^[0-9a-f]{64}$/.test(rec.hash) || typeof rec.by !== "string" || rec.by.trim() === "" || typeof rec.date !== "string")
+        bad(`targets.${name}.approved.${k}`, r);
+    }
   }
   return raw as Manifest;
 }
+
+/** Lean module name of a file under lean-check/lean, e.g. lean-check/lean/Checks/A/Spec.lean -> Checks.A.Spec. */
+export function moduleOfPath(rel: string): string | undefined {
+  const prefix = "lean-check/lean/";
+  if (!rel.startsWith(prefix) || !rel.endsWith(".lean")) return undefined;
+  return rel.slice(prefix.length, -".lean".length).split("/").join(".");
+}
+
+/** The [[lean_exe]] entry of a lakefile.toml with this name: its root module and executable file name. */
+export function leanExe(toml: string, name: string): { root: string; exeName: string } | undefined {
+  const sections = toml.split(/^\s*\[\[?/m);
+  for (const sec of sections) {
+    if (!sec.startsWith("lean_exe]]")) continue;
+    const get = (k: string) => sec.match(new RegExp(`^\\s*${k}\\s*=\\s*"([^"]*)"`, "m"))?.[1];
+    if (get("name") !== name) continue;
+    const root = get("root");
+    if (!root) return undefined;
+    return { root, exeName: get("exeName") ?? name };
+  }
+  return undefined;
+}
+
+/** Lean's version line names exactly 4.34.1 (not 4.34.10, not 4.34.1-rc1). */
+export const isLeanVersion = (versionOutput: string) => /\bversion 4\.34\.1(?![0-9.\-])/.test(versionOutput);

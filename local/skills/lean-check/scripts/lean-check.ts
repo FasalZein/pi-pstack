@@ -1,35 +1,49 @@
 // lean-check: tie a Lean model and its claims to one pure function of a project. Layout: ../references/layout.md
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import * as fs from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  approvalOf, checkManifest, compareOutputs, type Command, type Difference, exitCode, hashLines, isCompanion,
-  type Manifest, type Outcome, outputLines, SetupError, shortName, statementHash, type Target, type Theorem, readTheorems,
+  approvalOf, checkManifest, checkSource, compareOutputs, type Command, type Difference, exitCode, hashLines, isLeanVersion,
+  leanExe, type Manifest, moduleOfPath, type Outcome, outputLines, SetupError, shortName, statementHash, type Target,
 } from "./core.ts";
 
 const LEAN_VERSION = "4.34.1";
 const SHOWN_DIFFERENCES = 5;
 const root = process.cwd();
+const leanDir = join(root, "lean-check", "lean");
 const manifestPath = join(root, "lean-check", "manifest.json");
-const statechart = resolve(dirname(fileURLToPath(import.meta.url)), "../../statechart/scripts/statechart");
+const here = dirname(fileURLToPath(import.meta.url));
+const statechart = resolve(here, "../../statechart/scripts/statechart");
+const inspector = join(here, "Inspect.lean");
 
 type Item = { outcome: Outcome; text: string };
 const ok = (text: string): Item => ({ outcome: "ok", text });
 const finding = (text: string): Item => ({ outcome: "finding", text });
 
-function loadManifest(): Manifest {
-  if (!existsSync(manifestPath)) throw new SetupError(`read manifest: no lean-check/manifest.json in ${root}`);
-  let raw: unknown;
+/** Every file-system error becomes a setup error naming the operation and the path. */
+function fsDo<T>(op: string, path: string, f: () => T): T {
   try {
-    raw = JSON.parse(readFileSync(manifestPath, "utf8"));
+    return f();
+  } catch (e) {
+    throw new SetupError(`${op} ${path}: ${(e as NodeJS.ErrnoException).code ?? ""} ${(e as Error).message}`.trim());
+  }
+}
+const readText = (op: string, path: string) => fsDo(op, path, () => fs.readFileSync(path, "utf8"));
+const writeText = (op: string, path: string, text: string) => fsDo(op, path, () => fs.writeFileSync(path, text));
+
+function loadRaw(): Record<string, unknown> {
+  if (!fs.existsSync(manifestPath)) throw new SetupError(`read manifest: no lean-check/manifest.json in ${root}`);
+  const text = readText("read manifest", manifestPath);
+  try {
+    return JSON.parse(text);
   } catch (e) {
     throw new SetupError(`read lean-check/manifest.json: not JSON: ${(e as Error).message}`);
   }
-  return checkManifest(raw);
 }
-const saveManifest = (m: Manifest) => writeFileSync(manifestPath, `${JSON.stringify(m, null, 2)}\n`);
+const loadManifest = (): Manifest => checkManifest(loadRaw());
+const saveManifest = (m: unknown) => writeText("write manifest", manifestPath, `${JSON.stringify(m, null, 2)}\n`);
 
 function targetOf(m: Manifest, name: string | undefined, op: string): Target {
   if (!name) throw new SetupError(`${op}: missing TARGET`);
@@ -38,13 +52,7 @@ function targetOf(m: Manifest, name: string | undefined, op: string): Target {
   return t;
 }
 
-function readFile(rel: string, op: string): string {
-  const p = join(root, rel);
-  if (!existsSync(p)) throw new SetupError(`${op}: file not found: ${rel}`);
-  return readFileSync(p, "utf8");
-}
-
-/** Runs a project command; a missing command, a signal or a non-zero exit stops the tool. */
+/** Runs a command; a missing command, a signal or a non-zero exit stops the tool. */
 function run(cmd: Command, who: string, input?: string, cwd = root): string {
   const res = spawnSync(cmd[0], cmd.slice(1), { cwd, input: input ?? "", encoding: "utf8", maxBuffer: 1 << 30 });
   if (res.error) {
@@ -58,25 +66,85 @@ function run(cmd: Command, who: string, input?: string, cwd = root): string {
   return res.stdout;
 }
 
+// ---- Lean
+
+function requireLean() {
+  for (const tool of ["lean", "lake"]) {
+    const res = spawnSync(tool, ["--version"], { encoding: "utf8" });
+    if (res.error) throw new SetupError(`find Lean: ${tool} is not on PATH (lean-check needs Lean v${LEAN_VERSION})`);
+    if (!isLeanVersion(res.stdout)) throw new SetupError(`find Lean: ${tool} --version says ${JSON.stringify(res.stdout.trim())}, lean-check needs exactly v${LEAN_VERSION}`);
+  }
+}
+
+/** lake build in lean-check/lean; a failed build is a finding, a missing lake a setup error. */
+function lakeBuild(targets: string[], label: string): Item {
+  const res = spawnSync("lake", ["build", ...targets], { cwd: leanDir, encoding: "utf8", maxBuffer: 1 << 30 });
+  if (res.error) throw new SetupError(`build: cannot run lake in lean-check/lean: ${res.error.message}`);
+  if (res.status !== 0) {
+    const tail = `${res.stdout}\n${res.stderr}`.trim().split("\n").filter((l) => /error/i.test(l)).slice(0, 15).join("\n    ");
+    return finding(`Lean build failed: lake build ${targets.join(" ")} exited ${res.status}\n    ${tail}`);
+  }
+  return ok(label);
+}
+
+type Runner = { module: string; bin: string };
+function runnerOf(t: Target): Runner {
+  const lakefile = join(leanDir, "lakefile.toml");
+  if (!fs.existsSync(lakefile)) throw new SetupError(`find model runner: lean-check/lean/lakefile.toml not found (lean-check reads lakefile.toml only)`);
+  const exe = leanExe(readText("read lakefile", lakefile), t.model.runner);
+  if (!exe) throw new SetupError(`find model runner: no [[lean_exe]] named ${JSON.stringify(t.model.runner)} with a root in lean-check/lean/lakefile.toml`);
+  return { module: exe.root, bin: join(leanDir, ".lake", "build", "bin", exe.exeName) };
+}
+
+/** Builds the model runner itself, so that compare never runs a stale binary. */
+function buildRunner(name: string, t: Target): Item {
+  return lakeBuild([t.model.runner], `${name}: model runner ${t.model.runner} built`);
+}
+
+type Companion = { name: string; expected: string; present: boolean; matches: boolean };
+type LeanTheorem = {
+  name: string; line: number; doc: string | null; statement: string; explicit: string; claim: boolean;
+  mentionsModel?: boolean; witness?: ({ needed: false } | ({ needed: true } & Companion)); rejects?: Companion & { wrong: string[] };
+};
+type Facts = {
+  theorems: LeanTheorem[]; wrongFunctions: string[];
+  runner: { mainInModule: boolean; reachesModel: boolean }; unsafe: { name: string; kind: string }[];
+};
+
+function specModule(t: Target): string {
+  const mod = moduleOfPath(t.spec);
+  if (!mod) throw new SetupError(`find spec module: ${t.spec} is not a .lean file under lean-check/lean/`);
+  return mod;
+}
+
+/** What Lean elaborated for a target: built first, then read by Inspect.lean. */
+function inspect(name: string, t: Target): Facts | Item {
+  const spec = specModule(t);
+  const runner = runnerOf(t);
+  const b = lakeBuild([spec, t.model.wrongModule, runner.module, t.model.runner], `${name}: spec, wrong versions and runner build`);
+  if (b.outcome !== "ok") return b;
+  if (!fs.existsSync(inspector)) throw new SetupError(`inspect: ${inspector} not found`);
+  const out = run(["lake", "env", "lean", "--run", inspector, spec, runner.module, t.model.wrongModule, t.model.function], `${name} Inspect.lean`, "", leanDir);
+  try {
+    const facts = JSON.parse(out.trim().split("\n").pop() ?? "") as Facts & { format?: string };
+    if (facts.format !== "lean-check-inspect" || !Array.isArray(facts.theorems)) throw new Error("not lean-check-inspect output");
+    return facts;
+  } catch (e) {
+    throw new SetupError(`inspect ${name}: Inspect.lean printed no valid JSON (${(e as Error).message}): ${out.slice(0, 300)}`);
+  }
+}
+const isFacts = (x: Facts | Item): x is Facts => "theorems" in x;
+
 // ---- drift and pin
 
-function drift(name: string, t: Target): Item {
+function drift(name: string, t: { source: Target["source"] }): Item {
   const where = `${t.source.file}:${t.source.from}-${t.source.to}`;
   if (!t.source.sha256) return finding(`${name}: source lines ${where} are not pinned (run pin ${name})`);
   const p = join(root, t.source.file);
-  if (!existsSync(p)) return finding(`${name}: source file ${t.source.file} is gone`);
-  const now = hashLines(readFileSync(p, "utf8"), t.source.from, t.source.to);
+  if (!fs.existsSync(p)) return finding(`${name}: source file ${t.source.file} is gone`);
+  const now = hashLines(readText("read source", p), t.source.from, t.source.to);
   if (now !== t.source.sha256) return finding(`${name}: source lines ${where} changed since pin`);
   return ok(`source lines ${where} unchanged`);
-}
-
-function pin(m: Manifest, name: string) {
-  const t = m.targets[name];
-  const h = hashLines(readFile(t.source.file, "pin"), t.source.from, t.source.to);
-  if (!h) throw new SetupError(`pin: lines ${t.source.from}-${t.source.to} are not inside ${t.source.file}`);
-  t.source.sha256 = h;
-  saveManifest(m);
-  console.log(`pinned ${name}: ${t.source.file}:${t.source.from}-${t.source.to} sha256 ${h}`);
 }
 
 // ---- compare
@@ -87,13 +155,16 @@ function showDiffs(diffs: Difference[], realLabel: string): string {
 }
 
 function compare(name: string, t: Target): Item[] {
+  const runner = runnerOf(t);
+  const built = buildRunner(name, t);
+  if (built.outcome !== "ok") return [built];
   const inputs = outputLines(run(t.generator, `${name} generator`));
   if (inputs.length === 0) throw new SetupError(`run ${name} generator: printed no inputs`);
   for (const [i, line] of inputs.entries()) {
     try { JSON.parse(line); } catch { throw new SetupError(`${name} generator: line ${i + 1} is not JSON: ${JSON.stringify(line.slice(0, 200))}`); }
   }
   const stdin = `${inputs.join("\n")}\n`;
-  const modelLines = outputLines(run(t.model, `${name} model`, stdin));
+  const modelLines = outputLines(run([runner.bin], `${name} model runner ${t.model.runner}`, stdin));
   const realLines = outputLines(run(t.real, `${name} real code`, stdin));
   const items: Item[] = [];
   const diffs = compareOutputs(inputs, realLines, modelLines, `${name} real code`, `${name} model`);
@@ -110,60 +181,62 @@ function compare(name: string, t: Target): Item[] {
   return items;
 }
 
-// ---- statements
+// ---- statements and the facts Lean reports
 
-function theoremsOf(t: Target, op: string): Theorem[] {
-  return readTheorems(readFile(t.spec, op));
-}
-const claimsOf = (ths: Theorem[]) => ths.filter((x) => !isCompanion(shortName(x.name)));
+const claimsOf = (f: Facts) => f.theorems.filter((x) => x.claim);
 
-function statementItems(name: string, t: Target): Item[] {
-  const ths = theoremsOf(t, "statements");
-  const claims = claimsOf(ths);
-  if (claims.length === 0) return [finding(`${name}: ${t.spec} holds no claim`)];
-  const names = new Set(ths.map((x) => shortName(x.name)));
+function factItems(name: string, t: Target, f: Facts): Item[] {
   const items: Item[] = [];
+  const claims = claimsOf(f);
+  if (claims.length === 0) items.push(finding(`${name}: ${t.spec} holds no claim`));
+  const model = t.model.function;
   for (const c of claims) {
     const s = shortName(c.name);
-    const a = approvalOf(c, t.approved);
-    if (!c.sentence) items.push(finding(`${name}: claim ${s} has no sentence (doc comment)`));
-    if (a === "approved") items.push(ok(`claim ${s}: approved`));
+    if (!c.doc) items.push(finding(`${name}: claim ${s} has no sentence (doc comment)`));
+    const a = approvalOf(c.name, c.doc ?? "", c.explicit, t.approved);
+    if (a === "approved") items.push(ok(`claim ${s}: approved by ${t.approved[s].by} on ${t.approved[s].date}`));
     else if (a === "changed") items.push(finding(`${name}: claim ${s} changed after approval`));
     else items.push(finding(`${name}: claim ${s} is awaiting approval`));
-    for (const k of ["witness", "rejects"]) {
-      if (!names.has(`${s}_${k}`)) items.push(finding(`${name}: claim ${s} has no companion ${s}_${k}`));
-    }
+    if (!c.mentionsModel) items.push(finding(`${name}: claim ${s} does not mention the model function ${model}`));
+    const w = c.witness;
+    if (!w || !w.needed) items.push(ok(`claim ${s} has no hypotheses: no witness needed`));
+    else if (!w.present) items.push(finding(`${name}: claim ${s} has no companion ${shortName(w.name)} (expected: ${w.expected})`));
+    else if (!w.matches) items.push(finding(`${name}: companion ${shortName(w.name)} does not state the derived witness: ${w.expected}`));
+    else items.push(ok(`companion ${shortName(w.name)} states the derived witness`));
+    const r = c.rejects;
+    if (!r || !r.present) items.push(finding(`${name}: claim ${s} has no companion ${s}_rejects (expected: ${r?.expected ?? "¬ claim with a Wrong function"})`));
+    else if (!r.matches) items.push(finding(`${name}: companion ${shortName(r.name)} is not "not ${s}" with ${model} replaced by a function of ${t.model.wrongModule}; expected for example: ${r.expected}`));
+    else items.push(ok(`companion ${shortName(r.name)} rejects ${r.wrong.join(", ")}`));
   }
+  const present = new Set(claims.map((c) => shortName(c.name)));
+  for (const k of Object.keys(t.approved)) if (!present.has(k)) items.push(finding(`${name}: approved claim ${k} is gone`));
+  if (f.wrongFunctions.length === 0) items.push(finding(`${name}: ${t.model.wrongModule} defines no wrong function`));
+  if (!f.runner.mainInModule) items.push(finding(`${name}: the runner's module defines no main`));
+  else if (!f.runner.reachesModel) items.push(finding(`${name}: the runner's main does not reach the model function ${model}`));
+  else items.push(ok(`runner ${t.model.runner} reaches ${model}`));
+  for (const u of f.unsafe) items.push(finding(`${name}: ${u.name} is ${u.kind}, and the runner or a claim reaches it`));
   return items;
 }
 
 // ---- audit
 
-function requireLean() {
-  for (const tool of ["lean", "lake"]) {
-    const res = spawnSync(tool, ["--version"], { encoding: "utf8" });
-    if (res.error) throw new SetupError(`find Lean: ${tool} is not on PATH (lean-check needs Lean v${LEAN_VERSION})`);
-    if (!res.stdout.includes(LEAN_VERSION)) throw new SetupError(`find Lean: ${tool} --version says ${JSON.stringify(res.stdout.trim())}, lean-check needs v${LEAN_VERSION}`);
-  }
-}
-
-function audit(name: string, t: Target): Item[] {
-  if (!existsSync(statechart)) throw new SetupError(`audit: statechart not found at ${statechart}`);
-  const ths = theoremsOf(t, "audit");
+function audit(name: string, t: Target, f: Facts): Item[] {
+  if (!fs.existsSync(statechart)) throw new SetupError(`audit: statechart not found at ${statechart}`);
   const outDir = join(root, "lean-check", "audit", name);
-  rmSync(outDir, { recursive: true, force: true });
-  mkdirSync(outDir, { recursive: true });
+  fsDo("clear audit folder", outDir, () => { fs.rmSync(outDir, { recursive: true, force: true }); fs.mkdirSync(outDir, { recursive: true }); });
   const verdicts: Record<string, { verdict: string; detail: string }> = {};
   const items: Item[] = [];
-  for (const th of ths) {
+  for (const th of f.theorems) {
     const s = shortName(th.name);
-    const tmp = mkdtempSync(join(tmpdir(), "lean-check-audit-"));
+    const tmp = fsDo("make temporary folder", tmpdir(), () => fs.mkdtempSync(join(tmpdir(), "lean-check-audit-")));
     try {
       const res = spawnSync(statechart, [join(root, t.spec), th.name, "--out", tmp], { cwd: root, encoding: "utf8", maxBuffer: 1 << 30 });
       const keep = join(outDir, s);
-      mkdirSync(keep, { recursive: true });
-      for (const f of ["lemmas.mmd", "proof.mmd", "report.md"]) if (existsSync(join(tmp, f))) copyFileSync(join(tmp, f), join(keep, f));
-      const report = existsSync(join(tmp, "report.md")) ? readFileSync(join(tmp, "report.md"), "utf8") : "";
+      fsDo("keep audit files", keep, () => {
+        fs.mkdirSync(keep, { recursive: true });
+        for (const file of ["lemmas.mmd", "proof.mmd", "report.md"]) if (fs.existsSync(join(tmp, file))) fs.copyFileSync(join(tmp, file), join(keep, file));
+      });
+      const report = fs.existsSync(join(tmp, "report.md")) ? readText("read report", join(tmp, "report.md")) : "";
       // statechart's report.md: a "# theorem" heading, then the verdict sentence.
       const verdictLine = report.split("\n").map((l) => l.trim()).find((l) => l !== "" && !l.startsWith("#")) ?? "";
       if (res.status === 0) {
@@ -178,24 +251,14 @@ function audit(name: string, t: Target): Item[] {
         items.push({ outcome: "error", text: `${name}: audit of ${s} failed (statechart exit ${res.status}): ${detail}` });
       }
     } finally {
-      rmSync(tmp, { recursive: true, force: true });
+      fs.rmSync(tmp, { recursive: true, force: true });
     }
   }
-  writeFileSync(join(outDir, "verdicts.json"), `${JSON.stringify({ format: "lean-check-audit", version: 1, theorems: verdicts }, null, 2)}\n`);
+  writeText("write verdicts", join(outDir, "verdicts.json"), `${JSON.stringify({ format: "lean-check-audit", version: 1, theorems: verdicts }, null, 2)}\n`);
   return items;
 }
 
-// ---- check
-
-function build(): Item {
-  const res = spawnSync("lake", ["build"], { cwd: join(root, "lean-check", "lean"), encoding: "utf8", maxBuffer: 1 << 30 });
-  if (res.error) throw new SetupError(`build: cannot run lake in lean-check/lean: ${res.error.message}`);
-  if (res.status !== 0) {
-    const tail = `${res.stdout}\n${res.stderr}`.trim().split("\n").filter((l) => /error/i.test(l)).slice(0, 15).join("\n    ");
-    return finding(`Lean build failed (lake build in lean-check/lean exited ${res.status})\n    ${tail}`);
-  }
-  return ok("Lean package builds");
-}
+// ---- output
 
 function printItems(items: Item[]) {
   for (const it of items) console.log(`  ${it.outcome === "ok" ? "ok     " : it.outcome === "finding" ? "FINDING" : "ERROR  "}  ${it.text.split("\n").join("\n  ")}`);
@@ -203,9 +266,9 @@ function printItems(items: Item[]) {
 
 function finish(items: Item[], label: string): number {
   const code = exitCode(items.map((i) => i.outcome));
-  const bad = items.filter((i) => i.outcome !== "ok");
-  console.log(code === 0 ? `${label}: everything holds` : `${label}: ${bad.length} ${bad.length === 1 ? "problem" : "problems"}`);
-  for (const b of bad) console.log(`- ${b.text.split("\n")[0]}`);
+  const badItems = items.filter((i) => i.outcome !== "ok");
+  console.log(code === 0 ? `${label}: everything holds` : `${label}: ${badItems.length} ${badItems.length === 1 ? "problem" : "problems"}`);
+  for (const b of badItems) console.log(`- ${b.text.split("\n")[0]}`);
   return code;
 }
 
@@ -213,88 +276,118 @@ function check(m: Manifest): number {
   requireLean();
   const all: Item[] = [];
   console.log("lean-check");
-  const b = build();
+  const b = lakeBuild([], "Lean package builds");
   printItems([b]);
   all.push(b);
   for (const [name, t] of Object.entries(m.targets)) {
     console.log(`${name}: ${t.rule}`);
     const items: Item[] = [drift(name, t)];
-    if (b.outcome === "ok") items.push(...compare(name, t));
-    items.push(...statementItems(name, t));
-    if (b.outcome === "ok") items.push(...audit(name, t));
+    const f = inspect(name, t);
+    if (isFacts(f)) {
+      items.push(...compare(name, t), ...factItems(name, t, f), ...audit(name, t, f));
+    } else {
+      items.push(f, finding(`${name}: Lean did not build, so compare, statements and audit did not run`));
+    }
     printItems(items);
     all.push(...items);
   }
-  if (b.outcome !== "ok") console.log("The Lean package does not build: compare and audit did not run.");
   return finish(all, "check");
 }
 
-const USAGE = `usage: lean-check pin TARGET | drift | compare TARGET | statements TARGET [--json] | approve TARGET THEOREM | audit TARGET | check
+function factsOrStop(name: string, t: Target, op: string): Facts {
+  requireLean();
+  const f = inspect(name, t);
+  if (!isFacts(f)) throw new SetupError(`${op}: ${f.text}`);
+  return f;
+}
+
+const USAGE = `usage: lean-check pin TARGET | drift | compare TARGET | statements TARGET [--json] | approve TARGET THEOREM --by NAME | audit TARGET | check
 Run from the project root, which holds lean-check/manifest.json.`;
 
 function main(argv: string[]): number {
   const [cmd, ...rest] = argv;
-  const expect = (n: number, extra: string[] = []) => {
-    const args = rest.filter((a) => !extra.includes(a));
-    const unknown = args.find((a) => a.startsWith("-"));
-    if (unknown) throw new SetupError(`${cmd}: unknown option ${unknown}\n${USAGE}`);
-    if (args.length !== n) throw new SetupError(`${cmd}: expected ${n} argument(s), got ${JSON.stringify(args)}\n${USAGE}`);
-    return args;
+  const args = (n: number, flags: string[] = [], valued: string[] = []) => {
+    const pos: string[] = [];
+    const opts: Record<string, string | true> = {};
+    for (let i = 0; i < rest.length; i++) {
+      const a = rest[i];
+      if (valued.includes(a)) {
+        const v = rest[++i];
+        if (v === undefined || v.trim() === "") throw new SetupError(`${cmd}: ${a} needs a value\n${USAGE}`);
+        opts[a] = v;
+      } else if (flags.includes(a)) opts[a] = true;
+      else if (a.startsWith("-")) throw new SetupError(`${cmd}: unknown option ${a}\n${USAGE}`);
+      else pos.push(a);
+    }
+    if (pos.length !== n) throw new SetupError(`${cmd}: expected ${n} argument(s), got ${JSON.stringify(pos)}\n${USAGE}`);
+    return { pos, opts };
   };
   switch (cmd) {
     case "pin": {
-      const [name] = expect(1);
-      const m = loadManifest();
-      targetOf(m, name, "pin");
-      pin(m, name);
+      const { pos: [name] } = args(1);
+      const raw = loadRaw();
+      const source = checkSource(raw, name);
+      const h = hashLines(readText("pin: read source", join(root, source.file)), source.from, source.to);
+      if (!h) throw new SetupError(`pin: lines ${source.from}-${source.to} are not inside ${source.file}`);
+      source.sha256 = h;
+      saveManifest(raw);
+      console.log(`pinned ${name}: ${source.file}:${source.from}-${source.to} sha256 ${h}`);
       return 0;
     }
     case "drift": {
-      expect(0);
+      args(0);
       const m = loadManifest();
       const items = Object.entries(m.targets).map(([n, t]) => drift(n, t));
       printItems(items);
       return finish(items, "drift");
     }
     case "compare": {
-      const [name] = expect(1);
-      const items = compare(name, targetOf(loadManifest(), name, "compare"));
+      const { pos: [name] } = args(1);
+      const t = targetOf(loadManifest(), name, "compare");
+      requireLean();
+      const items = compare(name, t);
       printItems(items);
       return finish(items, "compare");
     }
     case "statements": {
-      const [name] = expect(1, ["--json"]);
+      const { pos: [name], opts } = args(1, ["--json"]);
       const t = targetOf(loadManifest(), name, "statements");
-      const rows = claimsOf(theoremsOf(t, "statements")).map((c) => ({
-        theorem: shortName(c.name), sentence: c.sentence ?? null, statement: c.statement, line: c.line, approval: approvalOf(c, t.approved),
-      }));
-      if (rest.includes("--json")) console.log(JSON.stringify(rows, null, 2));
-      else for (const r of rows) console.log(`${r.theorem} (line ${r.line}) [${r.approval}]\n  ${r.sentence ?? "(no sentence)"}\n  ${r.statement}\n`);
+      const f = factsOrStop(name, t, "statements");
+      const rows = claimsOf(f).map((c) => {
+        const rec = t.approved[shortName(c.name)];
+        return {
+          theorem: shortName(c.name), sentence: c.doc, statement: c.statement, line: c.line,
+          approval: approvalOf(c.name, c.doc ?? "", c.explicit, t.approved), approvedBy: rec?.by ?? null, approvedOn: rec?.date ?? null,
+        };
+      });
+      if (opts["--json"]) console.log(JSON.stringify(rows, null, 2));
+      else for (const r of rows) console.log(`${r.theorem} (line ${r.line}) [${r.approval}${r.approvedBy ? ` by ${r.approvedBy} on ${r.approvedOn}` : ""}]\n  ${r.sentence ?? "(no sentence)"}\n  ${r.statement}\n`);
       return 0;
     }
     case "approve": {
-      const [name, theorem] = expect(2);
+      const { pos: [name, theorem], opts } = args(2, [], ["--by"]);
+      if (!opts["--by"]) throw new SetupError(`approve: --by NAME is missing (the person who said yes)\n${USAGE}`);
       const m = loadManifest();
       const t = targetOf(m, name, "approve");
-      const th = claimsOf(theoremsOf(t, "approve")).find((x) => shortName(x.name) === theorem || x.name === theorem);
+      const f = factsOrStop(name, t, "approve");
+      const th = claimsOf(f).find((x) => shortName(x.name) === theorem || x.name === theorem);
       if (!th) throw new SetupError(`approve: no claim ${JSON.stringify(theorem)} in ${t.spec}`);
-      if (!th.sentence) throw new SetupError(`approve: claim ${theorem} has no sentence (doc comment) to approve`);
-      t.approved[shortName(th.name)] = statementHash(th);
+      if (!th.doc) throw new SetupError(`approve: claim ${theorem} has no sentence (doc comment) to approve`);
+      t.approved[shortName(th.name)] = { hash: statementHash(th.doc, th.explicit), by: String(opts["--by"]), date: new Date().toISOString().slice(0, 10) };
       saveManifest(m);
-      console.log(`approved ${name} ${shortName(th.name)}: ${th.sentence}`);
+      console.log(`approved ${name} ${shortName(th.name)} by ${opts["--by"]}: ${th.doc}`);
       return 0;
     }
     case "audit": {
-      const [name] = expect(1);
+      const { pos: [name] } = args(1);
       const t = targetOf(loadManifest(), name, "audit");
-      requireLean();
-      const items = audit(name, t);
+      const items = audit(name, t, factsOrStop(name, t, "audit"));
       printItems(items);
       console.log(`charts and reports: lean-check/audit/${name}/`);
       return finish(items, "audit");
     }
     case "check":
-      expect(0);
+      args(0);
       return check(loadManifest());
     default:
       throw new SetupError(cmd ? `unknown command ${JSON.stringify(cmd)}\n${USAGE}` : USAGE);
@@ -304,8 +397,7 @@ function main(argv: string[]): number {
 try {
   process.exitCode = main(process.argv.slice(2));
 } catch (e) {
-  if (e instanceof SetupError) {
-    console.error(`lean-check: ${e.message}`);
-    process.exitCode = 2;
-  } else throw e;
+  // Exit 1 means a finding and nothing else: every error is exit 2.
+  console.error(`lean-check: ${e instanceof SetupError ? e.message : `unexpected error: ${(e as Error)?.stack ?? e}`}`);
+  process.exitCode = 2;
 }

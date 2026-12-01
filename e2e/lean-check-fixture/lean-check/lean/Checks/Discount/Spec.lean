@@ -12,7 +12,8 @@ theorem discount_le_cap (priceCents percent capCents : Int) (hCap : 0 ≤ capCen
   · dsimp only
     split <;> omega
 
-theorem discount_le_cap_witness : 0 ≤ (500 : Int) ∧ discountCents 1999 50 500 ≤ 500 := by decide
+theorem discount_le_cap_witness : ∃ _priceCents _percent capCents : Int, 0 ≤ capCents :=
+  ⟨1999, 50, 500, by decide⟩
 
 theorem discount_le_cap_rejects :
     ¬ ∀ priceCents percent capCents : Int, 0 ≤ capCents → Wrong.noCap priceCents percent capCents ≤ capCents := by
@@ -30,8 +31,9 @@ theorem discount_rounds_half_up (priceCents percent capCents : Int) (hPrice : 0 
     split <;> omega
 
 theorem discount_rounds_half_up_witness :
-    0 < (150 : Int) ∧ 0 < (1 : Int) ∧ ((150 : Int) * 1 + 50) / 100 ≤ 10 ∧ discountCents 150 1 10 = (150 * 1 + 50) / 100 := by
-  decide
+    ∃ priceCents percent capCents : Int,
+      0 < priceCents ∧ 0 < percent ∧ (priceCents * percent + 50) / 100 ≤ capCents :=
+  ⟨150, 1, 10, by decide⟩
 
 theorem discount_rounds_half_up_rejects :
     ¬ ∀ priceCents percent capCents : Int, 0 < priceCents → 0 < percent → (priceCents * percent + 50) / 100 ≤ capCents →

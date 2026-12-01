@@ -10,6 +10,11 @@
         "to": 10
       },
       "spec": "lean-check/lean/Checks/Discount/Spec.lean",
+      "model": {
+        "function": "Checks.Discount.discountCents",
+        "runner": "discount-model",
+        "wrongModule": "Checks.Discount.Wrong"
+      },
       "generator": [
         "node",
         "lean-check/discount/gen.mjs"
@@ -17,9 +22,6 @@
       "real": [
         "node",
         "lean-check/discount/real.ts"
-      ],
-      "model": [
-        "lean-check/lean/.lake/build/bin/discount-model"
       ],
       "wrong": {
         "no-cap": [
