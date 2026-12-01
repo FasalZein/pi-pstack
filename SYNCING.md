@@ -1,7 +1,7 @@
 # Syncing upstream pstack
 
 Upstream is `https://github.com/cursor/plugins`, path `pstack/`, MIT, Copyright (c) 2026 Lauren Tan.
-The pin is `upstream.commit` in `sync/manifest.json`. Current pin: `792440e8a560a4a3f63748cdee70491ecd412982`.
+The pin is `upstream.commit` in `sync/manifest.json`. Current pin: `eb55343ae3a4756eb49fee9367d1e870992414b4`.
 
 ## Layout
 
