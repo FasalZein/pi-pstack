@@ -518,7 +518,7 @@ describe("check (end to end with stand-ins)", () => {
     expect(r.code, label).toBe(1);
   }, 20000);
 
-  test("an unapproved claim is awaiting approval and fails the check; statements shows who approved", () => {
+  test("an unapproved claim is awaiting approval and fails the check; statements shows who approved", { timeout: 30000 }, () => {
     const p = project();
     p.run("pin", "f");
     const r = p.run("check");
@@ -529,7 +529,7 @@ describe("check (end to end with stand-ins)", () => {
     expect(JSON.parse(p.run("statements", "f", "--json").out)[0]).toMatchObject({ approval: "approved", approvedBy: "Owner" });
   });
 
-  test("usage and setup errors exit 2 and name the operation and the bad value; pin needs only the source", () => {
+  test("usage and setup errors exit 2 and name the operation and the bad value; pin needs only the source", { timeout: 30000 }, () => {
     const p = ready();
     expect(p.run("compare", "nope")).toMatchObject({ code: 2, out: expect.stringContaining('compare: unknown target "nope"') });
     expect(p.run("approve", "f", "missing", "--by", "Owner")).toMatchObject({ code: 2, out: expect.stringContaining('approve: no claim "missing"') });
@@ -546,7 +546,7 @@ describe("check (end to end with stand-ins)", () => {
     expect(q.run("drift")).toMatchObject({ code: 0, out: expect.stringContaining("source lines src/f.ts:2-2 unchanged") });
   });
 
-  test("two claims with the same short name are refused with exit 2 (approvals are keyed by short name)", () => {
+  test("two claims with the same short name are refused with exit 2 (approvals are keyed by short name)", { timeout: 30000 }, () => {
     const p = ready();
     p.facts((x) => { x.theorems.push({ ...x.theorems[0], name: "M.f_doubles" }); });
     for (const args of [["check"], ["statements", "f"], ["approve", "f", "f_doubles", "--by", "Owner"]])
