@@ -136,6 +136,22 @@ describe("compareOutputs (JSON lines)", () => {
     }));
   });
 
+  test("numbers compare exactly: integers past 2^53 that differ by one are a difference, equal values in other spellings are not", () => {
+    fc.assert(fc.property(fc.bigInt({ min: 2n ** 53n, max: 10n ** 70n }), fc.boolean(), (n, negative) => {
+      const v = negative ? -n : n;
+      const line = (x: bigint) => `{"outcome":"ok","units":${x},"list":[${x},1]}`;
+      const shuffled = (x: bigint) => `{"list":[${x},1],"units":${x},"outcome":"ok"}`;
+      expect(compareOutputs(["0"], [line(v)], [shuffled(v)], "real", "model")).toEqual([]);
+      expect(compareOutputs(["0"], [line(v)], [line(v + 1n)], "real", "model").map((d) => d.index)).toEqual([0]);
+      expect(compareOutputs(["0"], [`[${v},1]`], [`[1,${v}]`], "real", "model").map((d) => d.index)).toEqual([0]);
+    }));
+    const add = '{"outcome":"ok","units":500000000000000000000000000000000000000000000000000000000000}';
+    const oneMore = '{"outcome":"ok","units":500000000000000000000000000000000000000000000000000000000001}';
+    expect(compareOutputs(["0"], [add], [oneMore], "real", "model").map((d) => d.index)).toEqual([0]);
+    for (const [a, b] of [["100", "1e2"], ["1.50", "1.5"], ["0", "-0"], ["-0.0", "0"], ["2.5E1", "25"], ["1e-2", "0.01"]]) expect(compareOutputs(["0"], [a], [b], "real", "model"), a + " " + b).toEqual([]);
+    for (const [a, b] of [["0.1", "0.10000000000000001"], ["1e-2", "0.1"], ["9007199254740993", "9007199254740992"]]) expect(compareOutputs(["0"], [a], [b], "real", "model"), a + " " + b).toHaveLength(1);
+  });
+
   test("a different number of lines or a non-JSON line is a setup error naming the command", () => {
     fc.assert(fc.property(fc.array(fc.integer(), { minLength: 1, maxLength: 8 }), (vals) => {
       const lines = vals.map(String);
