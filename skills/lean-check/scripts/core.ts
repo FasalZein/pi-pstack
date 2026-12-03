@@ -43,9 +43,43 @@ export function approvalOf(name: string, sentence: string, explicit: string, app
   return recorded.hash === statementHash(sentence, explicit) ? "approved" : "changed";
 }
 
-/** Structural equality of parsed JSON: object key order does not matter, array order does. */
+/** A JSON number kept exactly: `key` is its canonical value, so 100, 1e2 and 100.0 share one key and two integers that differ past 2^53 do not. */
+export class ExactNumber {
+  readonly key: string;
+  constructor(key: string) {
+    this.key = key;
+  }
+}
+
+const NUMBER_TOKEN = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/;
+
+/** The canonical value of a JSON number token: an integer as its digits, any other value as digits and a power of ten. */
+export function exactNumber(token: string): ExactNumber {
+  const m = NUMBER_TOKEN.exec(token);
+  if (m === null) throw new SetupError(`not a JSON number: ${JSON.stringify(token)}`);
+  const [, sign, whole, fraction = "", exponent = "0"] = m;
+  let digits = (whole + fraction).replace(/^0+/, "");
+  if (digits === "") return new ExactNumber("0");
+  let exp = BigInt(exponent) - BigInt(fraction.length);
+  const trailing = digits.length - digits.replace(/0+$/, "").length;
+  digits = digits.slice(0, digits.length - trailing);
+  exp += BigInt(trailing);
+  return new ExactNumber(`${sign}${digits}e${exp}`);
+}
+
+/** JSON.parse with every number kept exactly (an ordinary parse rounds integers past 2^53 to the same double). */
+export function parseExact(line: string): unknown {
+  return JSON.parse(line, (_key, value: unknown, context?: { source?: string }) => {
+    if (typeof value !== "number") return value;
+    if (typeof context?.source !== "string") throw new SetupError("this JavaScript runtime gives JSON.parse no number source text, so numbers cannot be compared exactly");
+    return exactNumber(context.source);
+  });
+}
+
+/** Structural equality of parsed JSON: object key order does not matter, array order does; exact numbers compare by value. */
 export function jsonEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
+  if (a instanceof ExactNumber || b instanceof ExactNumber) return a instanceof ExactNumber && b instanceof ExactNumber && a.key === b.key;
   if (Array.isArray(a) || Array.isArray(b)) {
     return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => jsonEqual(x, b[i]));
   }
@@ -68,8 +102,9 @@ export function outputLines(out: string): string[] {
 export function parseLines(lines: string[], who: string): unknown[] {
   return lines.map((line, i) => {
     try {
-      return JSON.parse(line);
-    } catch {
+      return parseExact(line);
+    } catch (e) {
+      if (e instanceof SetupError) throw e;
       throw new SetupError(`${who}: line ${i + 1} is not JSON: ${JSON.stringify(line.slice(0, 200))}`);
     }
   });
