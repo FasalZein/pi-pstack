@@ -6,9 +6,7 @@ import { parseFacts } from "./frontends/facts.ts";
 import { type Facts, shortName, SUPPORTED_LEAN, SUPPORTED_LEANS } from "./ir.ts";
 import {
   assertSupportedLean,
-  miseLeanTool,
   parseLeanToolchain,
-  platformKeyOf,
 } from "./toolchain.ts";
 
 type SpawnResult = {
@@ -175,8 +173,7 @@ async function resolveToolchain(input: {
   pinnedVersion: string | undefined;
   signal: AbortSignal | undefined;
 }): Promise<Toolchain> {
-  // A pinned package runs exactly its pin; a file with no lean-toolchain runs on any supported version, and a mise
-  // install fetches the newest.
+  // A pinned package runs exactly its pin; a file with no lean-toolchain runs on any supported version.
   const wanted: readonly string[] = input.pinnedVersion ? [assertSupportedLean(input.pinnedVersion)] : SUPPORTED_LEANS;
   const fetched = input.pinnedVersion ?? SUPPORTED_LEAN;
   const sysroot = process.env.LEAN_SYSROOT;
@@ -235,65 +232,8 @@ async function resolveToolchain(input: {
     }
   }
 
-  const platform = platformKeyOf({ platform: process.platform, arch: process.arch });
-  // pi-pstack: a check downloads nothing. Lean comes from LEAN_SYSROOT or PATH (pinned by the repository or by Nix),
-  // never from a mise install, so the mise lookup below stays off.
-  const toolSpec: string | undefined = undefined;
-  if (toolSpec) {
-    const miseEnv = { ...process.env, MISE_CEILING_PATHS: input.pkgDir };
-    let where = await runChild({
-      file: "mise",
-      args: ["where", toolSpec],
-      cwd: input.pkgDir,
-      env: miseEnv,
-      signal: input.signal,
-    });
-    if (where.status !== 0 && !where.error) {
-      const installed = await runChild({
-        file: "mise",
-        args: ["install", toolSpec],
-        cwd: input.pkgDir,
-        env: miseEnv,
-        signal: input.signal,
-      });
-      if (installed.status === 0) {
-        where = await runChild({
-          file: "mise",
-          args: ["where", toolSpec],
-          cwd: input.pkgDir,
-          env: miseEnv,
-          signal: input.signal,
-        });
-      }
-    }
-    if (where.status === 0 && !where.error) {
-      const root = where.stdout.trim();
-      const candidates = [
-        path.join(root, "bin"),
-        ...fs
-          .readdirSync(root, { withFileTypes: true })
-          .filter((e) => e.isDirectory())
-          .map((e) => path.join(root, e.name, "bin")),
-      ];
-      for (const binDir of candidates) {
-        const lean = path.join(binDir, binName("lean"));
-        const lake = path.join(binDir, binName("lake"));
-        if (fs.existsSync(lean) && fs.existsSync(lake)) {
-          const env = withBinDir(binDir, process.env);
-          await verifyLeanVersion({
-            lean,
-            env,
-            cwd: input.pkgDir,
-            wanted,
-            source: `mise toolchain ${toolSpec}`,
-            signal: input.signal,
-          });
-          return { lean, lake, env };
-        }
-      }
-    }
-  }
-
+  // pi-pstack: a check downloads nothing. Lean comes only from LEAN_SYSROOT or PATH (pinned by the repository or by
+  // Nix); the suite's mise install of Lean is cut.
   throw new Error(
     [
       `Cannot find Lean ${wanted.join(" or ")}.`,

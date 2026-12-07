@@ -52,22 +52,4 @@ export function assertSupportedLean(version: string): string {
   return version;
 }
 
-export function platformKeyOf(input: { platform: string; arch: string }): PlatformKey | undefined {
-  if (input.platform === "darwin" && input.arch === "arm64") return "darwin_aarch64";
-  if (input.platform === "darwin" && input.arch === "x64") return "darwin_x86_64";
-  if (input.platform === "linux" && input.arch === "x64") return "linux_x86_64";
-  if (input.platform === "linux" && input.arch === "arm64") return "linux_aarch64";
-  return undefined;
-}
-
-export function miseLeanTool(input: {
-  version: string;
-  platform: PlatformKey;
-}): string | undefined {
-  const release = SUPPORTED_RELEASES[input.version];
-  if (!release) return undefined;
-  const asset = release.assets[input.platform];
-  const bare = input.version.replace(/^v/, "");
-  const url = `https://github.com/leanprover/lean4/releases/download/${input.version}/${asset.filename}`;
-  return `http:lean[url=${url},checksum=sha256:${asset.sha256}]@${bare}`;
-}
+// pi-pstack: platformKeyOf and miseLeanTool (the Lean release download for a mise install) are cut; a check downloads nothing.

@@ -3626,7 +3626,7 @@
             },
             {
               "find": "- Lean `v4.36.0`, installed with elan: `lean-check/lean/lean-toolchain` names it (`leanprover/lean4:v4.36.0`), elan runs that version for every `lean` and `lake` started in `lean-check/lean`, and the tool runs them only there.",
-              "replace": "- Lean `v4.36.0`, the `lean` and `lake` on PATH, pinned by the repository or by Nix (not an elan install): `lean-check/lean/lean-toolchain` names it (`leanprover/lean4:v4.36.0`), and the tool runs them only in `lean-check/lean`. With no `lean-toolchain` file, the tool runs the `lean` and `lake` on PATH when they are `v4.36.0`.",
+              "replace": "- Lean `v4.36.0`, the `lean` and `lake` on PATH, pinned by the repository or by Nix (not an elan install): `lean-check/lean/lean-toolchain` names it (`leanprover/lean4:v4.36.0`), and the tool runs them only in `lean-check/lean`. With no `lean-toolchain` file, the tool runs the `lean` and `lake` on PATH when they are `v4.36.0`. A `lean` on PATH that is an elan shim can download a toolchain when the tool asks it for its version; Nix's Lean cannot, so use it for a check that downloads nothing.",
               "count": 1
             },
             {
@@ -3987,6 +3987,11 @@
               "find": "STANDARD_CASE_TAGS: Readonly<Record<string, string>> =",
               "replace": "STANDARD_CASE_TAGS: { readonly [tag in string]: string } =",
               "count": 1
+            },
+            {
+              "find": "/** The newest supported version: the one a mise install fetches for a file with no lean-toolchain. */",
+              "replace": "/** The newest supported version: the one a Lean error names for a file with no lean-toolchain. */",
+              "count": 1
             }
           ]
         },
@@ -4048,13 +4053,28 @@
               "count": 1
             },
             {
-              "find": "  const toolSpec = platform ? miseLeanTool({ version: fetched, platform }) : undefined;\n",
-              "replace": "  // pi-pstack: a check downloads nothing. Lean comes from LEAN_SYSROOT or PATH (pinned by the repository or by Nix),\n  // never from a mise install, so the mise lookup below stays off.\n  const toolSpec: string | undefined = undefined;\n",
+              "find": "      \"Install elan (https://github.com/leanprover/elan) or set LEAN_SYSROOT.\",\n",
+              "replace": "      \"Put that Lean on PATH (pinned by the repository or by Nix) or set LEAN_SYSROOT; statechart installs no Lean.\",\n",
               "count": 1
             },
             {
-              "find": "      \"Install elan (https://github.com/leanprover/elan) or set LEAN_SYSROOT.\",\n",
-              "replace": "      \"Put that Lean on PATH (pinned by the repository or by Nix) or set LEAN_SYSROOT; statechart installs no Lean.\",\n",
+              "find": "  const platform = platformKeyOf({ platform: process.platform, arch: process.arch });\n  const toolSpec = platform ? miseLeanTool({ version: fetched, platform }) : undefined;\n  if (toolSpec) {\n    const miseEnv = { ...process.env, MISE_CEILING_PATHS: input.pkgDir };\n    let where = await runChild({\n      file: \"mise\",\n      args: [\"where\", toolSpec],\n      cwd: input.pkgDir,\n      env: miseEnv,\n      signal: input.signal,\n    });\n    if (where.status !== 0 && !where.error) {\n      const installed = await runChild({\n        file: \"mise\",\n        args: [\"install\", toolSpec],\n        cwd: input.pkgDir,\n        env: miseEnv,\n        signal: input.signal,\n      });\n      if (installed.status === 0) {\n        where = await runChild({\n          file: \"mise\",\n          args: [\"where\", toolSpec],\n          cwd: input.pkgDir,\n          env: miseEnv,\n          signal: input.signal,\n        });\n      }\n    }\n    if (where.status === 0 && !where.error) {\n      const root = where.stdout.trim();\n      const candidates = [\n        path.join(root, \"bin\"),\n        ...fs\n          .readdirSync(root, { withFileTypes: true })\n          .filter((e) => e.isDirectory())\n          .map((e) => path.join(root, e.name, \"bin\")),\n      ];\n      for (const binDir of candidates) {\n        const lean = path.join(binDir, binName(\"lean\"));\n        const lake = path.join(binDir, binName(\"lake\"));\n        if (fs.existsSync(lean) && fs.existsSync(lake)) {\n          const env = withBinDir(binDir, process.env);\n          await verifyLeanVersion({\n            lean,\n            env,\n            cwd: input.pkgDir,\n            wanted,\n            source: `mise toolchain ${toolSpec}`,\n            signal: input.signal,\n          });\n          return { lean, lake, env };\n        }\n      }\n    }\n  }\n\n",
+              "replace": "  // pi-pstack: a check downloads nothing. Lean comes only from LEAN_SYSROOT or PATH (pinned by the repository or by\n  // Nix); the suite's mise install of Lean is cut.\n",
+              "count": 1
+            },
+            {
+              "find": "  miseLeanTool,\n",
+              "replace": "",
+              "count": 1
+            },
+            {
+              "find": "  platformKeyOf,\n",
+              "replace": "",
+              "count": 1
+            },
+            {
+              "find": "  // A pinned package runs exactly its pin; a file with no lean-toolchain runs on any supported version, and a mise\n  // install fetches the newest.\n",
+              "replace": "  // A pinned package runs exactly its pin; a file with no lean-toolchain runs on any supported version.\n",
               "count": 1
             }
           ]
@@ -4066,6 +4086,11 @@
             {
               "find": "SUPPORTED_RELEASES: Readonly<Record<string, LeanRelease>> =",
               "replace": "SUPPORTED_RELEASES: { readonly [release in string]: LeanRelease } =",
+              "count": 1
+            },
+            {
+              "find": "export function platformKeyOf(input: { platform: string; arch: string }): PlatformKey | undefined {\n  if (input.platform === \"darwin\" && input.arch === \"arm64\") return \"darwin_aarch64\";\n  if (input.platform === \"darwin\" && input.arch === \"x64\") return \"darwin_x86_64\";\n  if (input.platform === \"linux\" && input.arch === \"x64\") return \"linux_x86_64\";\n  if (input.platform === \"linux\" && input.arch === \"arm64\") return \"linux_aarch64\";\n  return undefined;\n}\n\nexport function miseLeanTool(input: {\n  version: string;\n  platform: PlatformKey;\n}): string | undefined {\n  const release = SUPPORTED_RELEASES[input.version];\n  if (!release) return undefined;\n  const asset = release.assets[input.platform];\n  const bare = input.version.replace(/^v/, \"\");\n  const url = `https://github.com/leanprover/lean4/releases/download/${input.version}/${asset.filename}`;\n  return `http:lean[url=${url},checksum=sha256:${asset.sha256}]@${bare}`;\n}\n",
+              "replace": "// pi-pstack: platformKeyOf and miseLeanTool (the Lean release download for a mise install) are cut; a check downloads nothing.\n",
               "count": 1
             }
           ]
