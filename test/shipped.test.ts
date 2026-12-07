@@ -63,7 +63,10 @@ const TRANSFORMED: Record<string, string> = {
   // Lean mode (cursor/plugins #1366): `Readonly<Record<string, V>>` becomes the mapped type `{ readonly [k in string]: V }`,
   // whose keyof is `string` as upstream's is (an index signature would widen it to `string | number`),
   // because the Cursor-flag check reads the word `Readonly`.
+  // Lean v4.36.0 (owner pin): the version and the release assets move from v4.34.1 in ir.ts, toolchain.ts and SKILL.md.
   ...Object.fromEntries(["lean/toolchain.ts", "lean/ir.ts", "lean/backends/mermaid.ts"].map((f) => [`statechart/scripts/${f}`, `skills/statechart/scripts/${f}`])),
+  // A lean on PATH that exists but fails stops with its stderr instead of falling through to mise.
+  "statechart/scripts/lean/run.ts": "skills/statechart/scripts/lean/run.ts",
 };
 const PINNED_COMMIT = "eb55343ae3a4756eb49fee9367d1e870992414b4";
 

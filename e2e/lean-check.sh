@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # End to end on the example project that ships with the skill (local/skills/lean-check/references/example: one
 # TypeScript discount function, its Lean model, runners, generator, wrong versions and two claims), with the real
-# Lean v4.34.1 and the shipped statechart. check exits 0 once the approvals are in; then each break below must give
+# Lean v4.36.0 and the shipped statechart. check exits 0 once the approvals are in; then each break below must give
 # exit 1 with its named finding. The breaks include every attack of the independent review that once passed the gate.
 # The example is built once; each case runs on its own copy of the built project. Prints PASS.
-# Needs lean and lake v4.34.1 on PATH, and node. Usage: e2e/lean-check.sh   (CASES="name ..." runs only those cases)
+# Needs lean and lake v4.36.0 on PATH, and node. Usage: e2e/lean-check.sh   (CASES="name ..." runs only those cases)
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 tool=$repo/skills/lean-check/scripts/lean-check

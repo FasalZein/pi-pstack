@@ -5,7 +5,7 @@ Skills for the pi coding agent: upstream pstack, imported by `scripts/sync.ts`, 
 - `skills/` is generated. Edit under `local/` or `sync/manifest.json`, then run `bun scripts/sync.ts`. The rules are in `SYNCING.md`.
 - This repository is public. Keep every private project name, user name and home path out of code, tests, fixtures and commit messages. Before a push, run gitleaks on the commits to push and search their added lines for such names.
 - Run `bun run check` before handoff, and `e2e/statechart-page.sh <folder for screenshots>` too after a change to the chart page. Join the check and the land or push that follows it with `&&`, never `;`, and put no pipe after the check.
-- After a change to `local/skills/lean-check/`, run `e2e/lean-check.sh` too, with Lean `v4.34.1` first on `PATH`.
+- After a change to `local/skills/lean-check/`, run `e2e/lean-check.sh` too, with Lean `v4.36.0` first on `PATH`.
 - When reading `local/skills/statechart/assets/chart.html`: single lines hold base64 fonts. Cut them (`cut -c1-200`), never print them whole.
 - When testing the chart page: test the `chart.html` that the command writes from the shipped template, not a stand-in page.
 - When changing `cleanSvg` or `mapSvg` in `chart.html`: the repository implicit-to-explicit holds the same routines in `skills/implicit-to-explicit/assets/viewer.html`. Change both.

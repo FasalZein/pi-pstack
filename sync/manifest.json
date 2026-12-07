@@ -881,6 +881,11 @@
           "find": "Do not use another renderer unless the operator asks for it.\n",
           "replace": "Do not use another renderer unless the operator asks for it.\n\nIn TLA+ mode, beside `chart.mmd`, the command writes `chart.json` and `chart.html` when it can build the page; when Pele cannot be installed or cannot draw the chart, it warns and writes neither. `chart.json` is the chart as data (`statechart/page@1`): each state with its marks and one model state behind it, each step with its TLC action, each bug path, two drawings by Pele (tall and wide) with the map from each to the states, and, when the view gives two or more groups, an overview folded by phase. Read `chart.json` when you need a fact from the chart. When the run built it, give the person `chart.html`: one page that loads nothing from the network, where they click a state to see it and step through each bug path with the arrow keys. With `--open`, the command opens it in the default browser. Without a page, hand over `report.md` and `chart.mmd`. The first run also installs Pele and needs the network.\n",
           "count": 1
+        },
+        {
+          "find": "v4.34.1",
+          "replace": "v4.36.0",
+          "count": 3
         }
       ]
     },
@@ -1043,6 +1048,11 @@
           "find": "STANDARD_CASE_TAGS: Readonly<Record<string, string>> =",
           "replace": "STANDARD_CASE_TAGS: { readonly [tag in string]: string } =",
           "count": 1
+        },
+        {
+          "find": "SUPPORTED_LEAN = \"v4.34.1\"",
+          "replace": "SUPPORTED_LEAN = \"v4.36.0\"",
+          "count": 1
         }
       ]
     },
@@ -1095,8 +1105,15 @@
       "blob": "ac791a1a0f22cf2634c066b1bed2641d669ef6b3"
     },
     "skills/statechart/scripts/lean/run.ts": {
-      "action": "copy",
-      "blob": "447ba24ec57571eb7f53fe7f61c46ccdc514fa8a"
+      "action": "transform",
+      "blob": "447ba24ec57571eb7f53fe7f61c46ccdc514fa8a",
+      "edits": [
+        {
+          "find": "    signal: input.signal,\n  });\n  if (probe.status === 0 && !probe.error) {\n",
+          "replace": "    signal: input.signal,\n  });\n  // A lean on PATH that exists but fails (for example a dyld error) stops here with its stderr: only a missing lean\n  // moves on to mise, so a broken toolchain is never reported as \"Cannot find Lean\".\n  if (probe.error && (probe.error as NodeJS.ErrnoException).code !== \"ENOENT\") {\n    throw new Error(`Lean on PATH failed \\`lean --version\\`: ${probe.error.message}`);\n  }\n  if (!probe.error && probe.status !== 0) {\n    throw new Error(\n      `Lean on PATH failed \\`lean --version\\` (exit ${probe.status ?? probe.signal}): ${probe.stderr.trim()}`,\n    );\n  }\n  if (probe.status === 0 && !probe.error) {\n",
+          "count": 1
+        }
+      ]
     },
     "skills/statechart/scripts/lean/toolchain.ts": {
       "action": "transform",
@@ -1105,6 +1122,31 @@
         {
           "find": "SUPPORTED_RELEASES: Readonly<Record<string, LeanRelease>> =",
           "replace": "SUPPORTED_RELEASES: { readonly [release in string]: LeanRelease } =",
+          "count": 1
+        },
+        {
+          "find": "\"lean-4.34.1-",
+          "replace": "\"lean-4.36.0-",
+          "count": 4
+        },
+        {
+          "find": "9019fcd34e93fddf0ecf9d40d28f05a86ba563ac3b701a9c5116ce1c96379360",
+          "replace": "35ea8a8eba3d014feb16414610454322f6aad7679f8f0d9f09fb63754bb16e39",
+          "count": 1
+        },
+        {
+          "find": "60b45c76003a4561fb66d7ec2003569006d255d2860179445e56d3e2a029090e",
+          "replace": "39d519550cc574ff8814f5a7d3da9bcc8fd8e27c37ac79ef75a23b66b18fa5e2",
+          "count": 1
+        },
+        {
+          "find": "3013aba02bb8bf31b1cf8c9d956d60fb95bb1c10920dfe91abcaa59cb461ddac",
+          "replace": "92a996be487b48e1c2f2985be6b150490475c94d02f5a5e26665a9dab780902a",
+          "count": 1
+        },
+        {
+          "find": "b4bcf1d79f1b5859c04625058d3707701d87a65815f7f0686a1f14df821954c5",
+          "replace": "3f738f79418929e215b69661c7cc34dba193ee1db648cb9b5020efbd9118bab6",
           "count": 1
         }
       ]

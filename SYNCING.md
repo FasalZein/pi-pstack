@@ -20,7 +20,7 @@ The pin is `upstream.commit` in `sync/manifest.json`. Current pin: `eb55343ae3a4
 - `bun scripts/sync.ts` regenerates `skills/` from `vendor/pstack/` and the manifest.
 - `bun scripts/sync.ts --check` fails when `skills/` differs from a fresh import.
 - `bun test` runs the importer tests and the shipped-skill checks (`test/`).
-- `e2e/lean-check.sh` runs `lean-check check` on the shipped example (`skills/lean-check/references/example`) with the real Lean `v4.34.1` (on `PATH`) and the shipped statechart, breaks it fourteen ways (each must give exit 1 with its finding), and prints PASS. `bun run check` does not run it: run it after any change to `local/skills/lean-check/`.
+- `e2e/lean-check.sh` runs `lean-check check` on the shipped example (`skills/lean-check/references/example`) with the real Lean `v4.36.0` (on `PATH`) and the shipped statechart, breaks it fourteen ways (each must give exit 1 with its finding), and prints PASS. `bun run check` does not run it: run it after any change to `local/skills/lean-check/`.
 - `e2e/statechart-page.sh <screenshot-dir>` runs the browser flows of the live chart page in agent-browser (rule sentence, full screen, paths, phases, a chart of more than 40 states, grouped parents, a malformed address, a hostile drawing) and prints PASS. `bun run check` does not run them: run it after any change to the page (`local/skills/statechart/assets/chart.html`) or to the page data (`scripts/backends/page.ts` and what feeds it).
 
 ## What fails the import

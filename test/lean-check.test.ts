@@ -98,10 +98,10 @@ describe("outputLines", () => {
 });
 
 describe("isLeanVersion and leanExe", () => {
-  test("accepts exactly 4.34.1", () => {
-    expect(isLeanVersion("Lean (version 4.34.1, arm64-apple-darwin, commit abc)")).toBe(true);
-    expect(isLeanVersion("Lake version 5.0.0-src (Lean version 4.34.1)")).toBe(true);
-    for (const v of ["4.34.10", "4.34.11", "4.34.1-rc1", "4.34.1.2", "4.34.0", "14.34.1"]) expect(isLeanVersion(`Lean (version ${v}, x)`), v).toBe(false);
+  test("accepts exactly 4.36.0", () => {
+    expect(isLeanVersion("Lean (version 4.36.0, arm64-apple-darwin, commit abc)")).toBe(true);
+    expect(isLeanVersion("Lake version 5.0.0-src (Lean version 4.36.0)")).toBe(true);
+    for (const v of ["4.36.00", "4.36.01", "4.36.0-rc1", "4.36.0.2", "4.35.0", "4.34.1", "14.36.0"]) expect(isLeanVersion(`Lean (version ${v}, x)`), v).toBe(false);
   });
   test("reads the root and exe name of the named [[lean_exe]]", () => {
     const toml = 'name = "x"\n[[lean_lib]]\nname = "L"\n[[lean_exe]]\nname = "a"\nroot = "A.Main"\n[[lean_exe]]\nname = "b"\nroot = "B.Main"\nexeName = "bee"\n';
@@ -388,11 +388,11 @@ if grep -q sorry "$1"; then printf '# %s\\n\\nUnproven gap (sorry).\\n' "$2" > "
 printf '# %s\\n\\nClean.\\n' "$2" > "$out/report.md"
 `, 0o755);
   const bin = join(base, "bin");
-  write(join(bin, "lean"), "#!/bin/sh\necho 'Lean (version 4.34.1, stand-in)'\n", 0o755);
+  write(join(bin, "lean"), "#!/bin/sh\necho 'Lean (version 4.36.0, stand-in)'\n", 0o755);
   write(join(bin, "lake"), [
     "#!/bin/sh",
     "case \"$1\" in",
-    "  --version) echo 'Lake version 5.0.0 (Lean version 4.34.1)' ;;",
+    "  --version) echo 'Lake version 5.0.0 (Lean version 4.36.0)' ;;",
     "  build) if [ -f BUILD_FAIL ]; then echo 'error: Spec.lean:3:2: type mismatch'; exit 1; fi ;;",
     "  env) cat inspect.json ;;",
     // lake exe RUNNER [WRONG]: the model (factor in ./factor, default 2) or a wrong version's Lean function (./factor-WRONG).
