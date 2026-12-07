@@ -346,7 +346,12 @@
           "edits": [
             {
               "find": " Then follow the verify skill once as the next agent would",
-              "replace": " When a TLA+ check still runs on Java TLC, move its command to everystate at a pinned version, and confirm that the verdict is the same before and after, and for a check that passes the count of distinct states too. When they differ, or everystate cannot run the model, keep Java TLC for that check and say why. Then follow the verify skill once as the next agent would",
+              "replace": " When a TLA+ check still runs on Java TLC, move its command to everystate at a pinned version. Install and run no Java: the everystate verdict, and for a check that passes the count of distinct states, become the new record, and the report says they were not compared with TLC. When everystate cannot run the model, mark that check blocked and report why. Then follow the verify skill once as the next agent would",
+              "count": 1
+            },
+            {
+              "find": "Run each check once before you change anything, and record the result.",
+              "replace": "Run each check once before you change anything, and record the result. A TLA+ check whose command runs Java TLC is not run here: install and run no Java, record it as not run, and move it to everystate in step 6.",
               "count": 1
             }
           ]

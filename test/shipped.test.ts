@@ -207,6 +207,15 @@ describe("shipped skills", () => {
     expect(hits).toEqual([]);
   });
 
+  // Owner decision 2026-12-07: no Java runs. A TLA+ check that only Java TLC can run is blocked and reported.
+  test("never tell the agent to keep, install or run Java TLC", () => {
+    const text = readFileSync(join(skillsDir, "maintain-formal-verification-skill/SKILL.md"), "utf8");
+    expect(text).not.toMatch(/keep Java TLC/i);
+    expect(text).toContain("Install and run no Java");
+    expect(text).toContain("install and run no Java, record it as not run");
+    expect(text).toContain("When everystate cannot run the model, mark that check blocked and report why.");
+  });
+
   test("keep lean-check asked-only", () => {
     const head = readFileSync(join(skillsDir, "lean-check/SKILL.md"), "utf8").match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? "";
     expect(head.match(/^disable-model-invocation: (.*)$/m)?.[1]).toBe("true");
