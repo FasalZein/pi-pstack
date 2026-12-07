@@ -192,6 +192,21 @@ describe("shipped skills", () => {
 
   // Owner rule: lean-check runs only when asked. pi reads disable-model-invocation from the frontmatter and then never
   // offers the skill to the model; the description says so too.
+  // Owner decision 2026-12-07: Pele comes only from STATECHART_PELE and is never installed. No shipped text may say
+  // that a command installs Pele or needs the network for it.
+  test("never say that statechart installs Pele or needs the network for it", () => {
+    const claim = /\binstall(s|ed|ing)?\b.*\bpele\b|\bpele\b.*\binstall|needs? the network|connect to the network/i;
+    const denial = /never install|do not install|not installed during|installs no/i;
+    const hits = files(skillsDir).flatMap((f) => {
+      const rel = f.slice(skillsDir.length + 1);
+      // Every text under statechart, and any other shipped text that names Pele. Base64 font lines are skipped.
+      return readFileSync(f, "utf8").split("\n").flatMap((line, i) =>
+        line.length > 5000 || !(rel.startsWith("statechart/") || /pele/i.test(line)) ? [] :
+          line.split(/(?<=[.;])\s+/).filter((s) => claim.test(s) && !denial.test(s)).map((s) => `${rel}:${i + 1}: ${s.slice(0, 160)}`));
+    });
+    expect(hits).toEqual([]);
+  });
+
   test("keep lean-check asked-only", () => {
     const head = readFileSync(join(skillsDir, "lean-check/SKILL.md"), "utf8").match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? "";
     expect(head.match(/^disable-model-invocation: (.*)$/m)?.[1]).toBe("true");
