@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { findForbidden, type Rule } from "../scripts/forbidden.ts";
-import { runSync, type Manifest } from "../scripts/sync.ts";
+import { buildOutput, runSync, type Manifest } from "../scripts/sync.ts";
 
 const root = resolve(import.meta.dir, "..");
 const manifest: Manifest = JSON.parse(readFileSync(join(root, "sync/manifest.json"), "utf8"));
@@ -103,10 +103,31 @@ describe("manifest", () => {
     for (const [path, entry] of Object.entries(files)) {
       const base = SUITE_BASE.some((s) => path.startsWith(`skills/${s}/`)) && !path.startsWith("skills/statechart/scripts/test/");
       expect(entry.action === "omit" ? "omit" : "ships", path).toBe(base ? "ships" : "omit");
-      expect("replacedByLocal" in entry, path).toBe(false);
+      expect("shippedBy" in entry, path).toBe(false);
     }
     for (const [path, entry] of Object.entries(pstack.files))
       if (SUITE_BASE.some((s) => path.startsWith(`skills/${s}/`))) expect(entry.action, path).toBe("omit");
+  });
+
+  // Each pstack file of a base skill that the suite ships is omitted with shippedBy, so a suite bump that drops one
+  // of them fails the import; pstack's statechart tests are omitted in both sources.
+  test("ties every pstack omit of a base skill to the suite file that replaces it", () => {
+    for (const [path, entry] of Object.entries(pstack.files)) {
+      if (!SUITE_BASE.some((s) => path.startsWith(`skills/${s}/`))) continue;
+      const suiteShips = suite.files[path] !== undefined && suite.files[path].action !== "omit";
+      expect(entry.action === "omit" && entry.shippedBy, path).toBe(suiteShips ? "formal-verification-suite" : undefined);
+      if (!suiteShips) expect(path, path).toStartWith("skills/statechart/scripts/test/");
+    }
+  });
+
+  test("fails when a suite bump stops shipping a file that pstack omits for it", () => {
+    const path = "skills/statechart/references/render.md";
+    expect(pstack.files[path].action).toBe("omit");
+    const dropped: Manifest = structuredClone(manifest);
+    dropped.sources["formal-verification-suite"].files[path] = { action: "omit", blob: suite.files[path].blob, reason: "dropped by a bump" };
+    expect(() => buildOutput(join(root, "vendor"), dropped, localDir)).toThrow(
+      /pstack:skills\/statechart\/references\/render\.md: shippedBy formal-verification-suite, but formal-verification-suite does not ship skills\/statechart\/references\/render\.md/,
+    );
   });
 
   test("committed skills/ equals a fresh fail-closed import of vendor/", () => {

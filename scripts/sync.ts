@@ -8,11 +8,14 @@ import { dirname, join, posix, relative, resolve, sep } from "node:path";
 
 export type Edit = { find: string; replace: string; count: number };
 
-/** `to` ships the file at another path under skills/, such as an upstream agent file as a skill reference. */
+/**
+ * `to` ships the file at another path under skills/, such as an upstream agent file as a skill reference.
+ * `shippedBy` on an omit names the other source that ships a file at the same path; the import fails when it does not.
+ */
 export type Entry =
   | { action: "copy"; blob: string; to?: string }
   | { action: "transform"; blob: string; edits: [Edit, ...Edit[]]; to?: string }
-  | { action: "omit"; blob: string; reason: string; replacedByLocal?: true };
+  | { action: "omit"; blob: string; reason: string; shippedBy?: string };
 
 /**
  * One pinned upstream. `path` is the folder of the upstream repository that is vendored ("" for the whole repository);
@@ -178,7 +181,8 @@ function checkedInventory(name: string, vendorDir: string, source: Source): stri
   return listed;
 }
 
-type Omitted = { label: string; replacedByLocal: boolean };
+/** An omit tied to another source: that source must ship `skills/<path>` itself. */
+type Linked = { label: string; path: string; source: string; shippedBy: string };
 
 /**
  * Builds the shipped tree in memory: relative output path -> bytes. Throws on any mismatch. Each source gets the same
@@ -189,8 +193,13 @@ export function buildOutput(vendorRoot: string, manifest: Manifest, localDir?: s
   const out = new Map<string, OutputFile>();
   const targets: [string, string][] = [];
   // Omitted upstream paths of every source, case-folded: upstream path -> the omitting entries.
-  const omitted = new Map<string, Omitted[]>();
-  for (const name of checkedSources(vendorRoot, manifest)) {
+  const omitted = new Map<string, string[]>();
+  // Shipped targets by source: what a `shippedBy` link is checked against.
+  const shipsBySource = new Map<string, Set<string>>();
+  const linked: Linked[] = [];
+  const names = checkedSources(vendorRoot, manifest);
+  for (const name of names) {
+    shipsBySource.set(name, new Set());
     const source = manifest.sources[name];
     const vendorDir = join(vendorRoot, name);
     for (const path of checkedInventory(name, vendorDir, source)) {
@@ -199,41 +208,46 @@ export function buildOutput(vendorRoot: string, manifest: Manifest, localDir?: s
       const bytes = readFileSync(join(vendorDir, path));
       const actual = gitBlobSha(bytes);
       if (actual !== entry.blob) throw new Error(`blob mismatch for ${label}: expected ${entry.blob}, found ${actual}`);
-      if ("replacedByLocal" in entry && (entry.action !== "omit" || entry.replacedByLocal !== true))
-        throw new Error(`${label}: \`replacedByLocal\` is only \`true\`, and only on an omit entry`);
+      if ("shippedBy" in entry && entry.action !== "omit") throw new Error(`${label}: shippedBy is only allowed on an omit entry`);
       if (entry.action === "omit") {
         const key = path.toLowerCase();
-        omitted.set(key, [...(omitted.get(key) ?? []), { label, replacedByLocal: entry.replacedByLocal === true }]);
+        omitted.set(key, [...(omitted.get(key) ?? []), label]);
+        if ("shippedBy" in entry) {
+          const by: unknown = entry.shippedBy;
+          if (typeof by !== "string" || by === "") throw new Error(`${label}: shippedBy must name a source`);
+          if (by === name) throw new Error(`${label}: shippedBy names its own source`);
+          linked.push({ label, path, source: name, shippedBy: by });
+        }
         continue;
       }
       const shippedPath = checkedTarget(path, entry, label);
       if (!shippedPath.startsWith(SHIPPED_PREFIX)) throw new Error(`${label} -> ${shippedPath}: only files under ${SHIPPED_PREFIX} can ship`);
       const target = shippedPath.slice(SHIPPED_PREFIX.length);
       targets.push([target, label]);
+      shipsBySource.get(name)!.add(shippedPath);
       out.set(target, {
         bytes: entry.action === "copy" ? bytes : Buffer.from(applyEdits(label, bytes.toString("utf8"), entry.edits)),
         executable: isExecutable(join(vendorDir, path)),
       });
     }
   }
-  // A local file adds to the upstream tree; it never replaces a shipped upstream file (requireDistinctTargets), and it
-  // replaces an omitted one only where that omit entry says `replacedByLocal: true`.
+  // A bump of the named source that deletes or omits the file, or moves it with `to`, breaks the link.
+  for (const { label, path, shippedBy } of linked) {
+    const ships = shipsBySource.get(shippedBy);
+    if (ships === undefined) throw new Error(`${label}: shippedBy ${shippedBy}, but ${shippedBy} is not a source`);
+    if (!ships.has(path)) throw new Error(`${label}: shippedBy ${shippedBy}, but ${shippedBy} does not ship ${path}; decide whether the file may leave skills/`);
+  }
+  // A local file adds to the upstream tree; it never replaces an upstream file, shipped (requireDistinctTargets) or omitted.
   const local = localDir === undefined ? [] : listFiles(localDir, { label: "local" });
   for (const path of local) {
     if (!path.startsWith(SHIPPED_PREFIX)) throw new Error(`local/${path}: only files under ${SHIPPED_PREFIX} can ship`);
-    const blocking = (omitted.get(path.toLowerCase()) ?? []).filter((o) => !o.replacedByLocal);
+    const blocking = omitted.get(path.toLowerCase()) ?? [];
     if (blocking.length)
-      throw new Error(`local/${path}: ${path} is an upstream file that the manifest omits (${blocking.map((o) => o.label).join(", ")}); a local file cannot ship in its place unless that entry sets replacedByLocal`);
+      throw new Error(`local/${path}: ${path} is an upstream file that the manifest omits (${blocking.join(", ")}); a local file cannot ship in its place`);
     const target = path.slice(SHIPPED_PREFIX.length);
     targets.push([target, `local/${path}`]);
     out.set(target, { bytes: readFileSync(join(localDir!, path)), executable: isExecutable(join(localDir!, path)) });
   }
-  // A `replacedByLocal` flag with no local file under that exact path is stale: refuse it.
-  const localSet = new Set(local);
-  for (const name of Object.keys(manifest.sources))
-    for (const [path, entry] of Object.entries(manifest.sources[name].files))
-      if (entry.action === "omit" && entry.replacedByLocal === true && !localSet.has(path))
-        throw new Error(`${name}:${path}: replacedByLocal is set but local/${path} does not exist`);
   requireDistinctTargets(targets);
   return out;
 }

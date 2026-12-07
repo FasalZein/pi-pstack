@@ -12,10 +12,10 @@
   - `copy`: ship the file unchanged under `skills/`.
   - `transform`: ship the file after exact literal edits. Each edit has `find`, `replace`, and `count` (the exact number of occurrences upstream).
   - A `copy` or `transform` entry may set `to`: the shipped path under `skills/` when it differs from the upstream path (for example `agents/comment-sicko.md` ships as `skills/no-comments/references/comment-sicko.md`).
-  - `omit`: do not ship. `reason` says why. An omit entry may set `replacedByLocal: true`: then a file under `local/` at the same path may ship in its place (and must exist).
+  - `omit`: do not ship. `reason` says why. An omit entry may set `shippedBy: "<source>"`: another source ships a file at the same path under `skills/`, and the import fails when it does not (a bump of that source deleted the file, omitted it, or moved it with `to`). Then decide whether the file may leave `skills/`, and remove `shippedBy` or restore the file. Every pstack file of `create-formal-verification-skill`, `statechart` and `lean-check` that the suite ships is omitted with `shippedBy: "formal-verification-suite"`; pstack's statechart tests are omitted in both sources.
   - Every entry has `blob`: the git blob id of the upstream file at the pin (`git rev-parse <pin>:<path>/<file>`, or `<pin>:<file>` when `path` is `""`).
 - Shipped targets are distinct across all sources and `local/`. An omit in one source does not block a file that another source ships at that path.
-- `local/` holds files that this repository owns, with the vendor layout (`local/skills/<name>/...`). The import ships each one unchanged next to the upstream files. A local file can add a file but never replace an upstream one, not even one that the manifest omits (unless that omit entry sets `replacedByLocal: true`); change an upstream file with a `transform`. A symlink under `local/` is an error: put the file itself there. Today: the live chart page of `statechart` (`scripts/backends/page.ts`, `scripts/pele.ts`, `assets/chart.html` with its `assets/DESIGN.md` and `assets/THIRD-PARTY-NOTICES.md`).
+- `local/` holds files that this repository owns, with the vendor layout (`local/skills/<name>/...`). The import ships each one unchanged next to the upstream files. A local file can add a file but never replace an upstream one, not even one that the manifest omits; change an upstream file with a `transform`. A symlink under `local/` is an error: put the file itself there. Today: the live chart page of `statechart` (`scripts/backends/page.ts`, `scripts/pele.ts`, `assets/chart.html` with its `assets/DESIGN.md` and `assets/THIRD-PARTY-NOTICES.md`).
 - Our parts on the suite's files are `transform` edits in `sources.formal-verification-suite`:
   - `statechart`: the page hooks (`--open` in `SKILL.md` and `scripts/statechart.ts`, the view's `rules` export in `scripts/ir.ts` and `scripts/frontends/view.ts`, the page parts in `scripts/pipeline.ts` and `scripts/worker.ts`, label escaping in `scripts/backends/mermaid.ts`, the Pele note in `references/render.md`); `Readonly<Record<…>>` respelled in `scripts/lean/ir.ts`, `scripts/lean/toolchain.ts` and `scripts/lean/backends/mermaid.ts` for the shipped-text check; in `scripts/lean/run.ts` a failing `lean` on PATH stops with its stderr and the mise install of Lean is off (a check downloads nothing); `SKILL.md` names the checker and Lean pinned by the repository or by Nix.
   - `create-formal-verification-skill`: everystate pinned by the repository or by Nix, a check downloads nothing and a missing setup is exit 2, and `.pi/skills/<name>/` as a place for the generated skill.
@@ -42,8 +42,8 @@ The importer stops before it writes anything when:
 - an edit `find` is the whole file (whole-file rewrites lost behavior in aaalexliu/pstack-pi `0a6f170`; use narrow anchors);
 - a `copy` or `transform` entry ships outside `skills/` (its `to`, or its upstream path without `to`);
 - two entries ship to the same path;
-- a file under `local/` lies outside `local/skills/`, ships to the path of an upstream file (shipped, or omitted without `replacedByLocal`), or is a symlink;
-- `replacedByLocal` is set on an entry that is not `omit`, is not `true`, or has no local file at its path.
+- a file under `local/` lies outside `local/skills/`, ships to the path of an upstream file (shipped or omitted), or is a symlink;
+- `shippedBy` is set on an entry that is not `omit`, names its own source or no source, or names a source that does not ship `skills/<path>`.
 
 Errors name the file as `<source>:<path>`.
 
@@ -62,7 +62,7 @@ Each source is bumped on its own.
    - `git diff <pin>..<new> -- <path>`: the full upstream patch.
 3. For every name-status line, decide the disposition:
    - `A` (added): add a manifest entry (`copy`, `transform`, or `omit` with a reason). Set `blob` to the new blob id from the raw section.
-   - `D` (deleted): remove the entry.
+   - `D` (deleted): remove the entry. If another source omits that path with `shippedBy` naming this source, the import now fails: decide whether the file may leave `skills/`.
    - `M` (modified): read that file's hunk in the full patch. Set `blob` to the new blob id from the raw section. For a `transform`, check every anchor still means the same thing and update `count` if needed. For a `copy`, check the new text still has no Cursor primitive.
    - `R` (renamed): treat as `D` plus `A`.
 4. Set `sources.<source>.commit` to `<new>`.

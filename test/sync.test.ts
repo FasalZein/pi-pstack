@@ -553,6 +553,31 @@ describe("runSync several sources", () => {
     expect(readFileSync(join(fx.outDir, "a/SKILL.md"), "utf8")).toBe("a\n");
   });
 
+  // An omit that says another source ships the file is tied to that source: when that source stops shipping the
+  // target (a bump deleted the file, or its entry became omit), the import fails instead of dropping the file.
+  test("an omit with shippedBy fails when the named source does not ship the same target", () => {
+    const fx = twoSources({ "skills/a/SKILL.md": "a\n", "skills/a/x.md": "x\n" }, { "skills/a/SKILL.md": "b\n" });
+    const linked = (by: string) => src({ "skills/a/SKILL.md": { action: "omit", blob: blob("b\n"), reason: "one ships it", shippedBy: by } as never });
+    const one = src(copies({ "skills/a/SKILL.md": "a\n", "skills/a/x.md": "x\n" }));
+    runSync({ vendorRoot: fx.vendorRoot, outDir: fx.outDir, mode: "write", manifest: { sources: { one, two: linked("one") } } });
+    expect(readFileSync(join(fx.outDir, "a/SKILL.md"), "utf8")).toBe("a\n");
+    const oneOmits = src({ "skills/a/SKILL.md": { action: "omit", blob: blob("a\n"), reason: "dropped upstream" }, "skills/a/x.md": { action: "copy", blob: blob("x\n") } });
+    const moved = src({ "skills/a/SKILL.md": { action: "copy", blob: blob("a\n"), to: "skills/b/SKILL.md" }, "skills/a/x.md": { action: "copy", blob: blob("x\n") } });
+    for (const [sources, message] of [
+      [{ one: oneOmits, two: linked("one") }, /two:skills\/a\/SKILL\.md: shippedBy one, but one does not ship skills\/a\/SKILL\.md/],
+      [{ one: moved, two: linked("one") }, /shippedBy one, but one does not ship skills\/a\/SKILL\.md/],
+      [{ one, two: linked("three") }, /shippedBy three, but three is not a source/],
+      [{ one, two: linked("two") }, /shippedBy names its own source/],
+    ] as const) {
+      const outDir = join(fx.root, "out-" + Math.random().toString(36).slice(2));
+      expect(() => runSync({ vendorRoot: fx.vendorRoot, outDir, mode: "write", manifest: { sources } as Manifest })).toThrow(message);
+      expect(existsSync(outDir)).toBe(false);
+    }
+    const onCopy = src({ "skills/a/SKILL.md": { action: "copy", blob: blob("b\n"), shippedBy: "one" } as never });
+    expect(() => runSync({ vendorRoot: fx.vendorRoot, outDir: join(fx.root, "out-copy"), mode: "write", manifest: { sources: { one, two: onCopy } } }))
+      .toThrow(/shippedBy is only allowed on an omit entry/);
+  });
+
   test("a vendor folder without a source, or a source without a vendor folder, fails", () => {
     const fx = twoSources({ "skills/a/SKILL.md": "a\n" }, {});
     const one = src(copies({ "skills/a/SKILL.md": "a\n" }));
@@ -573,22 +598,16 @@ describe("runSync several sources", () => {
     expect(() => runSync({ vendorRoot: fx.vendorRoot, outDir: fx.outDir, mode: "write", manifest: { sources } as Manifest })).toThrow(message);
   });
 
-  test("replacedByLocal lets a local file stand in for an omitted file, and only then", () => {
+  test("a local file cannot ship in place of a file that another source omits", () => {
     const fx = twoSources({ "skills/a/SKILL.md": "a\n" }, { "skills/l/SKILL.md": "theirs\n" });
     const localDir = join(fx.root, "local");
     mkdirSync(join(localDir, "skills/l"), { recursive: true });
     writeFileSync(join(localDir, "skills/l/SKILL.md"), "mine\n");
     const one = src(copies({ "skills/a/SKILL.md": "a\n" }));
-    const omit = (extra: object) => src({ "skills/l/SKILL.md": { action: "omit", blob: blob("theirs\n"), reason: "r", ...extra } as never });
-    expect(() => runSync({ vendorRoot: fx.vendorRoot, localDir, outDir: fx.outDir, mode: "write", manifest: { sources: { one, two: omit({}) } } }))
+    const two = src({ "skills/l/SKILL.md": { action: "omit", blob: blob("theirs\n"), reason: "r" } });
+    expect(() => runSync({ vendorRoot: fx.vendorRoot, localDir, outDir: fx.outDir, mode: "write", manifest: { sources: { one, two } } }))
       .toThrow(/local\/skills\/l\/SKILL\.md: .*omits \(two:skills\/l\/SKILL\.md\)/);
-    runSync({ vendorRoot: fx.vendorRoot, localDir, outDir: fx.outDir, mode: "write", manifest: { sources: { one, two: omit({ replacedByLocal: true }) } } });
-    expect(readFileSync(join(fx.outDir, "l/SKILL.md"), "utf8")).toBe("mine\n");
-    expect(() => runSync({ vendorRoot: fx.vendorRoot, outDir: join(fx.root, "out2"), mode: "write", manifest: { sources: { one, two: omit({ replacedByLocal: true }) } } }))
-      .toThrow(/replacedByLocal is set but local\/skills\/l\/SKILL\.md does not exist/);
-    const copyFlag = src({ "skills/l/SKILL.md": { action: "copy", blob: blob("theirs\n"), replacedByLocal: true } as never });
-    expect(() => runSync({ vendorRoot: fx.vendorRoot, outDir: join(fx.root, "out3"), mode: "write", manifest: { sources: { one, two: copyFlag } } }))
-      .toThrow(/only on an omit entry/);
+    expect(existsSync(fx.outDir)).toBe(false);
   });
 });
 
