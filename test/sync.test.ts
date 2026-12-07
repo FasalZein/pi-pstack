@@ -3,7 +3,6 @@ import { chmodSync, copyFileSync, mkdtempSync, mkdirSync, readdirSync, readFileS
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import fc from "fast-check";
 import { gitBlobSha, runSync, type Manifest, type Source } from "../scripts/sync.ts";
 
 // Known value: `printf 'hello\n' | git hash-object --stdin`.
@@ -508,35 +507,6 @@ describe("runSync several sources", () => {
   const src = (files: Source["files"], path = ""): Source => ({ repo: "https://example.invalid/r", path, commit: "1".repeat(40), files });
   const copies = (files: Files): Source["files"] =>
     Object.fromEntries(Object.entries(files).map(([p, b]) => [p, { action: "copy", blob: blob(b) }]));
-
-  // Property: for any split of distinct skill files over two sources, the import ships exactly their union, byte for byte.
-  test("ships the union of two sources", () => {
-    const name = fc.stringMatching(/^[a-z]{1,6}$/);
-    fc.assert(fc.property(fc.uniqueArray(fc.tuple(name, fc.string(), fc.boolean()), { selector: (t) => t[0], minLength: 1, maxLength: 8 }), (rows) => {
-      const a: Files = {}; const b: Files = {};
-      for (const [n, body, first] of rows) (first ? a : b)[`skills/${n}/SKILL.md`] = body;
-      const fx = twoSources(a, b);
-      runSync({ vendorRoot: fx.vendorRoot, outDir: fx.outDir, mode: "write", manifest: { sources: { one: src(copies(a)), two: src(copies(b)) } } });
-      for (const [n, body] of rows) expect(readFileSync(join(fx.outDir, n, "SKILL.md"), "utf8")).toBe(body);
-      expect(readdirSync(fx.outDir).sort()).toEqual(rows.map((r) => r[0]).sort());
-    }), { numRuns: 25 });
-  });
-
-  // Property: a blob or anchor-count error in either source fails the whole import and writes nothing.
-  test("a tampered file or a wrong count in either source fails closed", () => {
-    fc.assert(fc.property(fc.boolean(), fc.boolean(), (inSecond, tamper) => {
-      const good = "keep anchor\n";
-      const fx = twoSources({ "skills/a/SKILL.md": good }, { "skills/b/SKILL.md": good });
-      const broken: Source["files"] = tamper
-        ? { [inSecond ? "skills/b/SKILL.md" : "skills/a/SKILL.md"]: { action: "copy", blob: HELLO_BLOB } }
-        : { [inSecond ? "skills/b/SKILL.md" : "skills/a/SKILL.md"]: { action: "transform", blob: blob(good), edits: [{ find: "anchor", replace: "x", count: 2 }] } };
-      const one = inSecond ? copies({ "skills/a/SKILL.md": good }) : broken;
-      const two = inSecond ? broken : copies({ "skills/b/SKILL.md": good });
-      expect(() => runSync({ vendorRoot: fx.vendorRoot, outDir: fx.outDir, mode: "write", manifest: { sources: { one: src(one), two: src(two) } } }))
-        .toThrow(tamper ? new RegExp(`blob mismatch for ${inSecond ? "two" : "one"}:`) : new RegExp(`${inSecond ? "two" : "one"}:skills/.*anchor count mismatch`));
-      expect(existsSync(fx.outDir)).toBe(false);
-    }), { numRuns: 8 });
-  });
 
   test("refuses two sources that ship to the same path", () => {
     const fx = twoSources({ "skills/a/SKILL.md": "a\n" }, { "skills/a/SKILL.md": "b\n" });

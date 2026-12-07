@@ -26,7 +26,7 @@
 
 - `bun scripts/sync.ts` regenerates `skills/` from every `vendor/<source>/`, `local/` and the manifest.
 - `bun scripts/sync.ts --check` fails when `skills/` differs from a fresh import.
-- `bun test` runs the importer tests and the shipped-skill checks (`test/`).
+- `bun test` runs the importer tests and the shipped-skill checks (`test/`). `test/sync-properties.test.ts` holds the importer's property tests, written with Hegel (`@hegeldev/hegel`, pinned exactly in `package.json`).
 - `e2e/lean-check.sh` runs `lean-check check` on the shipped example (`skills/lean-check/references/example`) with the real Lean `v4.36.0` (on `PATH`) and the shipped statechart, breaks it in every way its cases name (each must give exit 1 with its finding), checks that the `T.ctorIdx` pair Lean generates is not a finding (exit 0), and prints PASS. It keeps lean-check's audit store in its temporary folder. `bun run check` does not run it: run it after any change to the lean-check entries of the manifest or a bump of formal-verification-suite.
 - `e2e/statechart-page.sh <screenshot-dir>` runs the browser flows of the live chart page in agent-browser (rule sentence, full screen, paths, phases, a chart of more than 40 states, grouped parents, a malformed address, a hostile drawing) and prints PASS. `bun run check` does not run them: run it after any change to the page (`local/skills/statechart/assets/chart.html`) or to the page data (`scripts/backends/page.ts` and what feeds it).
 
