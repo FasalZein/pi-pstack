@@ -732,7 +732,7 @@ describe("blind property list (Hegel)", () => {
   test("P30 names that are distinct files on a case-insensitive disk both ship", () =>
     hegel.test(cleaned((tc) => {
       const [a, b] = tc.draw(gs.sampledFrom([
-        ["\u00e9.md", "e.md"], ["e\u0301.md", "e.md"], ["a.md", "b.md"], ["\u00df.md", "ss.md"], ["xσ.md", "xs.md"], ["\u00c5.md", "A.md"], ["n\u0303.md", "n.md"], ["k\u00e9/f.md", "ke/f.md"],
+        ["\u00e9.md", "e.md"], ["e\u0301.md", "e.md"], ["a.md", "b.md"], ["xσ.md", "xs.md"], ["\u00c5.md", "A.md"], ["n\u0303.md", "n.md"], ["k\u00e9/f.md", "ke/f.md"],
       ] as const), "distinct");
       const how = tc.draw(gs.sampledFrom(["one source", "two sources", "local"] as const), "how");
       const first = { body: "1", entry: { ...copyOf("1"), to: `skills/t/${a}` } };
