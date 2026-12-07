@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { inspect } from "node:util";
 import { join, resolve } from "node:path";
+import { checkerEnv } from "./checker-env.ts";
 import fc from "fast-check";
 import { drawings, fillTemplate, mmdEdges, overviewText, type PageData, pageData, type Pele, withDrawings, writePage } from "../skills/statechart/scripts/backends/page.ts";
 import { mermaidLines } from "../skills/statechart/scripts/backends/mermaid.ts";
@@ -303,14 +304,6 @@ describe("chart.json obeys statechart/page@1 for generated charts", () => {
   }, 120_000);
 });
 
-
-// The model checker comes from the setup, never from a download: JAVA (an everystate-java, pinned by the repository or
-// by Nix) and TLA2TOOLS must be set, as statechart itself requires.
-const checkerEnv = (): NodeJS.ProcessEnv => {
-  if (!process.env.JAVA || !process.env.TLA2TOOLS)
-    throw new Error("Set JAVA (everystate-java, pinned by Nix) and TLA2TOOLS to run the checker tests.");
-  return process.env;
-};
 const run = (args: string[], env: NodeJS.ProcessEnv) =>
   new Promise<number | null>((done, fail) => {
     const child = spawn(launcher, args, { env, stdio: "ignore" });

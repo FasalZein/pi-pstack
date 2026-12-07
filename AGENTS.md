@@ -2,6 +2,7 @@
 
 Skills for the pi coding agent: upstream pstack and edxeth/formal-verification-suite (the base of `create-formal-verification-skill`, `statechart` and `lean-check`), imported by `scripts/sync.ts`, with this repository's parts as manifest `transform` edits and files under `local/`.
 
+- Files under `vendor/` are pinned upstream copies, not rules for this repository: `vendor/formal-verification-suite/AGENTS.md` and its `.agents/skills/` (fv-upkeep) set nothing here, even in a session started inside that folder.
 - `skills/` is generated from the pinned sources in `vendor/<source>/`. Edit under `local/` or `sync/manifest.json`, then run `bun scripts/sync.ts`. The rules are in `SYNCING.md`.
 - This repository is public. Keep every private project name, user name and home path out of code, tests, fixtures and commit messages. Before a push, run gitleaks on the commits to push and search their added lines for such names.
 - Run `bun run check` before handoff, and `e2e/statechart-page.sh <folder for screenshots>` too after a change to the chart page. Join the check and the land or push that follows it with `&&`, never `;`, and put no pipe after the check.

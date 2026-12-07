@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { checkerEnv } from "./checker-env.ts";
 
 // Differential test: the shipped statechart, run with everystate through the JAVA and TLA2TOOLS of the setup (no EVERYSTATE_BINARY), against
 // the reports, charts and exit codes that upstream recorded from Java TLC in its vendored corpus.
@@ -20,14 +21,6 @@ const expectedExit = (dir: string) => {
   return plain === 0 ? 0 : [11, 12, 13].includes(plain) ? 1 : 2;
 };
 
-
-// The model checker comes from the setup, never from a download: JAVA (an everystate-java, pinned by the repository or
-// by Nix) and TLA2TOOLS must be set, as statechart itself requires.
-const checkerEnv = (): NodeJS.ProcessEnv => {
-  if (!process.env.JAVA || !process.env.TLA2TOOLS)
-    throw new Error("Set JAVA (everystate-java, pinned by Nix) and TLA2TOOLS to run the checker tests.");
-  return process.env;
-};
 const run = (args: string[], env: NodeJS.ProcessEnv) =>
   new Promise<{ status: number | null; stderr: string }>((done, fail) => {
     const child = spawn(launcher, args, { env, stdio: ["ignore", "ignore", "pipe"] });
