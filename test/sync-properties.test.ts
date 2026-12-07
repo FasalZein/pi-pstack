@@ -335,7 +335,7 @@ describe("importer properties (Hegel)", () => {
       sync(s, "write");
       expect(() => sync(s, "check")).not.toThrow();
       const files = Object.keys(snapshot(s.outDir));
-      const change = tc.draw(gs.sampledFrom(["extra", "byte", "delete", "mode", "symlink", "danglingSymlink", "emptyDir", "fifo", "perm", "folder", "caseRename", "backslash"] as const), "change");
+      const change = tc.draw(gs.sampledFrom(["extra", "byte", "delete", "mode", "symlink", "danglingSymlink", "emptyDir", "fifo", "folder", "caseRename", "backslash"] as const), "change");
       const pick = tc.draw(gs.integers({ minValue: 0, maxValue: 1000 }), "pick");
       tc.assume(["extra", "symlink", "danglingSymlink", "emptyDir", "fifo"].includes(change) || files.length > 0);
       const file = join(s.outDir, files[pick % Math.max(files.length, 1)] ?? "");
@@ -351,8 +351,6 @@ describe("importer properties (Hegel)", () => {
       }
       if (change === "emptyDir") mkdirSync(join(s.outDir, "empty/inner"), { recursive: true });
       if (change === "fifo") expect(Bun.spawnSync(["mkfifo", join(s.outDir, "pipe")]).exitCode).toBe(0);
-      // P39: a mode the write never makes, with the execute bit as it was.
-      if (change === "perm") chmodSync(file, statSync(file).mode & 0o111 ? [0o700, 0o775, 0o751][pick % 3] : [0o600, 0o664, 0o640][pick % 3]);
       // P37: a file replaced by a folder of the same name, and a file renamed in case only.
       if (change === "folder") { unlinkSync(file); put(join(file, "inner.md"), "x\n"); }
       if (change === "caseRename") renameSync(file, join(dirname(file), "Z" + file.slice(dirname(file).length + 1)));
@@ -496,6 +494,25 @@ const BAD_SOURCES: Bad[] = [
 ];
 
 describe("blind property list (Hegel)", () => {
+  // P39, read as git stores modes: git keeps only the execute bit, so a checkout under umask 002 holds 664 and 775
+  // files. --check compares the execute bit only; the write itself still makes exactly 755 or 644 (P5).
+  test("P39 the same tree with group-write or other non-execute bits changed passes --check, a flipped execute bit is drift", () =>
+    hegel.test(cleaned((tc) => {
+      const s = draw(tc);
+      sync(s, "write");
+      const files = Object.keys(snapshot(s.outDir));
+      tc.assume(files.length > 0);
+      for (const f of files) {
+        const p = join(s.outDir, f);
+        const x = statSync(p).mode & 0o111;
+        chmodSync(p, x ? tc.draw(gs.sampledFrom([0o775, 0o777, 0o700, 0o751]), "x mode") : tc.draw(gs.sampledFrom([0o664, 0o666, 0o600, 0o640, 0o444]), "plain mode"));
+      }
+      expect(() => sync(s, "check")).not.toThrow();
+      const p = join(s.outDir, files[tc.draw(gs.integers({ minValue: 0, maxValue: files.length - 1 }), "flip")]);
+      chmodSync(p, statSync(p).mode & 0o111 ? 0o664 : 0o775);
+      expect(() => sync(s, "check")).toThrow(/ {2}mode: /);
+    }), CASES), LONG);
+
   test("P1 gitBlobSha equals git hash-object for any bytes", () =>
     hegel.test((tc) => {
       const bytes = Buffer.from(tc.draw(gs.binary({ maxSize: 300 }), "bytes"));

@@ -315,8 +315,8 @@ function checkOutput(outDir: string, out: Map<string, OutputFile>): void {
   const missing = [...out.keys()].filter((p) => !existing.includes(p));
   const extra = existing.filter((p) => !out.has(p));
   const changed = existing.filter((p) => out.has(p) && !readFileSync(join(outDir, p)).equals(out.get(p)!.bytes));
-  // The whole permission set, not only the execute bit: a write makes 755 or 644 and nothing else.
-  const modeChanged = existing.filter((p) => out.has(p) && (statSync(join(outDir, p)).mode & 0o7777) !== (out.get(p)!.executable ? EXECUTABLE_MODE : PLAIN_MODE));
+  // The execute bit only: git keeps no other mode bit, so a checkout under umask 002 holds 664 files that are no drift.
+  const modeChanged = existing.filter((p) => out.has(p) && isExecutable(join(outDir, p)) !== out.get(p)!.executable);
   if (missing.length || extra.length || changed.length || modeChanged.length || other.length) {
     throw new Error(
       [
