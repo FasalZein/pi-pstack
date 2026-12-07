@@ -92,7 +92,10 @@ function requireExactAnchor(path: string, out: string, { find, count }: Edit): v
   }
 }
 
-function applyEdits(path: string, text: string, edits: Edit[]): string {
+/** Edits apply to text; bytes that do not survive a UTF-8 round trip would change outside the edits, so refuse them. */
+function applyEdits(path: string, bytes: Buffer, edits: Edit[]): string {
+  const text = bytes.toString("utf8");
+  if (!Buffer.from(text, "utf8").equals(bytes)) throw new Error(`${path}: a transform needs valid UTF-8; this file is not, so ship it with copy or add a source that is`);
   let out = text;
   for (const edit of edits) {
     requireExactAnchor(path, out, edit);
@@ -226,7 +229,7 @@ export function buildOutput(vendorRoot: string, manifest: Manifest, localDir?: s
       targets.push([target, label]);
       shipsBySource.get(name)!.add(shippedPath);
       out.set(target, {
-        bytes: entry.action === "copy" ? bytes : Buffer.from(applyEdits(label, bytes.toString("utf8"), entry.edits)),
+        bytes: entry.action === "copy" ? bytes : Buffer.from(applyEdits(label, bytes, entry.edits)),
         executable: isExecutable(join(vendorDir, path)),
       });
     }

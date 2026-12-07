@@ -96,6 +96,21 @@ describe("runSync write", () => {
     expect(existsSync(join(fx.outDir, "a/SKILL.md"))).toBe(true);
   });
 
+  // A transform edits text: a file that is not valid UTF-8 would change outside its edits (ff fe became ef bf bd ef bf bd).
+  test("refuses a transform of a file that is not valid UTF-8, and writes nothing", () => {
+    const bytes = Buffer.from([0x61, 0xff, 0xfe, 0x0a, 0x62, 0x0a]);
+    const fx = fixture({});
+    mkdirSync(join(fx.vendorDir, "skills/a"), { recursive: true });
+    writeFileSync(join(fx.vendorDir, "skills/a/SKILL.md"), bytes);
+    expect(() => runSync({ vendorRoot: fx.vendorRoot, outDir: fx.outDir, mode: "write", manifest: manifest({
+      "skills/a/SKILL.md": { action: "transform", blob: gitBlobSha(bytes), edits: [{ find: "b", replace: "c", count: 1 }] },
+    }) })).toThrow(/pstack:skills\/a\/SKILL\.md: a transform needs valid UTF-8/);
+    expect(existsSync(fx.outDir)).toBe(false);
+    // A copy of the same bytes ships them unchanged.
+    runSync({ vendorRoot: fx.vendorRoot, outDir: fx.outDir, mode: "write", manifest: manifest({ "skills/a/SKILL.md": { action: "copy", blob: gitBlobSha(bytes) } }) });
+    expect(readFileSync(join(fx.outDir, "a/SKILL.md")).equals(bytes)).toBe(true);
+  });
+
   test("applies consecutive narrow transforms to the output of the previous edit", () => {
     const source = "first then second\n";
     const fx = fixture({ "skills/a/SKILL.md": source });

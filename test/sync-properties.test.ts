@@ -4,6 +4,9 @@
 //     file, and each shipping entry and local file appears exactly once at its target, with nothing else.
 // (2) Any single mutation of a valid setup throws and leaves outDir byte for byte as it was.
 // (3) check after write never throws, and check after any change to the output throws.
+// (4) write over an output folder that holds stray or changed files gives the same tree as a clean write.
+// Omits sit outside and under skills/, and some are tied with shippedBy to the source that ships the same path. Each
+// mutation of (2) expects its own error, so a check that is removed is caught even when a later step would also throw.
 import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -13,12 +16,12 @@ import type { TestCase } from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { gitBlobSha, runSync, type Entry, type Manifest } from "../scripts/sync.ts";
 
-const CASES = { testCases: 60 };
+const CASES = { testCases: 100 };
 // Lowercase text cannot hold the anchors ANCHOR and MID, so the oracle below knows every occurrence.
 const lower = (max: number) => gs.text({ alphabet: "abcxyz é\n", maxSize: max });
 
 type Kind = "copy" | "transform" | "omit" | "local";
-type Item = { kind: Kind; source: number; upstream: string; target: string; body: string; expected: string; entry?: Entry; executable: boolean };
+type Item = { kind: Kind; source: number; upstream: string; target: string; body: string; expected: string; entry?: Entry; executable: boolean; linkedTo?: number };
 type Setup = { root: string; vendorRoot: string; localDir: string; outDir: string; manifest: Manifest; items: Item[]; names: string[] };
 
 const blob = (s: string) => gitBlobSha(Buffer.from(s));
@@ -40,7 +43,8 @@ function draw(tc: TestCase): Setup {
     const executable = tc.draw(gs.booleans(), "executable");
     // Index i keeps every target distinct, also when case is folded.
     const target = `skills/k${i}/${tc.draw(gs.text({ alphabet: "abc", minSize: 1, maxSize: 4 }), "file")}.md`;
-    const upstream = kind === "omit" ? `docs/o${i}.md` : moved ? `agents/k${i}.md` : target;
+    const omitAt = kind === "omit" ? tc.draw(gs.sampledFrom(["docs", "skills"] as const), "omit at") : "docs";
+    const upstream = kind === "omit" ? (omitAt === "docs" ? `docs/o${i}.md` : `skills/o${i}/f.md`) : moved ? `agents/k${i}.md` : target;
     let body: string; let expected: string; let entry: Entry | undefined;
     if (kind === "transform") {
       const count = tc.draw(gs.integers({ minValue: 1, maxValue: 3 }), "count");
@@ -59,6 +63,15 @@ function draw(tc: TestCase): Setup {
     if (entry && moved && entry.action !== "omit") entry = { ...entry, to: target };
     items.push({ kind, source, upstream, target, body, expected, entry, executable });
   }
+  // Linked omits: another source omits a shipped target with shippedBy naming the source that ships it.
+  if (nSources > 1)
+    for (const [i, it] of [...items.entries()]) {
+      if ((it.kind !== "copy" && it.kind !== "transform") || !tc.draw(gs.booleans(), "linked omit")) continue;
+      const other = (it.source + 1 + tc.draw(gs.integers({ minValue: 0, maxValue: nSources - 2 }), "other")) % nSources;
+      const body = tc.draw(gs.text({ maxSize: 6 }), "theirs");
+      items.push({ kind: "omit", source: other, upstream: it.target, target: it.target, body, expected: body, executable: false, linkedTo: i,
+        entry: { action: "omit", blob: blob(body), reason: "the other source ships it", shippedBy: names[it.source] } });
+    }
   const root = mkdtempSync(join(tmpdir(), "pstack-sync-prop-"));
   const vendorRoot = join(root, "vendor");
   const localDir = join(root, "local");
@@ -91,7 +104,22 @@ function snapshot(dir: string): Record<string, string> {
   return out;
 }
 
-type Mutation = "byte" | "unlisted" | "count" | "localAtOmit" | "caseTwin" | "localSymlink";
+const MUTATIONS = {
+  byte: /blob mismatch/,
+  unlisted: /inventory mismatch/,
+  missingFile: /inventory mismatch/,
+  count: /anchor count/,
+  localAtOmit: /an upstream file that the manifest omits/,
+  caseTwin: /already ships from/,
+  dupTarget: /already ships from/,
+  localDup: /already ships from/,
+  nested: /ships beneath the file target/,
+  badTo: /`to` must be a canonical relative path/,
+  unlink: /shippedBy src\d, but src\d does not ship/,
+  nonUtf8: /a transform needs valid UTF-8/,
+  localSymlink: /a symlink cannot ship/,
+} as const;
+type Mutation = keyof typeof MUTATIONS;
 
 /** Applies one mutation that the importer must refuse; returns false when this setup has no place for it. */
 function mutate(s: Setup, m: Mutation, pick: number): boolean {
@@ -118,9 +146,69 @@ function mutate(s: Setup, m: Mutation, pick: number): boolean {
       return true;
     }
     case "localAtOmit": {
-      const os = s.items.filter((it) => it.kind === "omit");
+      // An omit under skills/ that no source ships: only the omit block refuses a local file there.
+      const os = s.items.filter((it) => it.kind === "omit" && it.linkedTo === undefined && it.upstream.startsWith("skills/"));
       if (!os.length) return false;
       put(join(s.localDir, at(os).upstream), "mine\n");
+      return true;
+    }
+    case "missingFile": {
+      if (!vendored.length) return false;
+      const it = at(vendored);
+      unlinkSync(join(s.vendorRoot, s.names[it.source], it.upstream));
+      return true;
+    }
+    case "dupTarget": {
+      const shipped = s.items.filter((it) => it.kind !== "omit");
+      if (!shipped.length) return false;
+      const name = s.names[pick % s.names.length];
+      const upstream = `agents/dup${pick}.md`;
+      put(join(s.vendorRoot, name, upstream), "dup\n");
+      s.manifest.sources[name].files[upstream] = { action: "copy", blob: blob("dup\n"), to: at(shipped).target };
+      return true;
+    }
+    case "localDup": {
+      // A target no other source omits, so only the distinct-target check refuses it.
+      const linked = new Set(s.items.filter((it) => it.linkedTo !== undefined).map((it) => it.target));
+      const shipped = s.items.filter((it) => (it.kind === "copy" || it.kind === "transform") && !linked.has(it.target));
+      if (!shipped.length) return false;
+      put(join(s.localDir, at(shipped).target), "mine\n");
+      return true;
+    }
+    case "nested": {
+      const shipped = s.items.filter((it) => it.kind !== "omit");
+      if (!shipped.length) return false;
+      const name = s.names[pick % s.names.length];
+      const upstream = `agents/nested${pick}.md`;
+      put(join(s.vendorRoot, name, upstream), "inner\n");
+      s.manifest.sources[name].files[upstream] = { action: "copy", blob: blob("inner\n"), to: `${at(shipped).target}/inner.md` };
+      return true;
+    }
+    case "badTo": {
+      const name = s.names[pick % s.names.length];
+      const upstream = `agents/bad${pick}.md`;
+      const to = ["skills/../escape.md", "skills/a/./b.md", "skills//b.md", "skills/b/", "/skills/b.md"][pick % 5];
+      put(join(s.vendorRoot, name, upstream), "bad\n");
+      s.manifest.sources[name].files[upstream] = { action: "copy", blob: blob("bad\n"), to };
+      return true;
+    }
+    case "unlink": {
+      const links = s.items.filter((it) => it.linkedTo !== undefined);
+      if (!links.length) return false;
+      const shipper = s.items[at(links).linkedTo!];
+      const files = s.manifest.sources[s.names[shipper.source]].files;
+      const entry = files[shipper.upstream];
+      // The linked source drops the file (omit) or moves it elsewhere with `to`.
+      files[shipper.upstream] = pick % 2 ? { action: "omit", blob: entry.blob, reason: "dropped" } : ({ ...entry, to: shipper.target.replace(/\.md$/, "-moved.md") } as Entry);
+      return true;
+    }
+    case "nonUtf8": {
+      const ts = s.items.filter((it) => it.kind === "transform");
+      if (!ts.length) return false;
+      const it = at(ts);
+      const bytes = Buffer.concat([Buffer.from(it.body), Buffer.from([0xff, 0xfe])]);
+      writeFileSync(join(s.vendorRoot, s.names[it.source], it.upstream), bytes);
+      s.manifest.sources[s.names[it.source]].files[it.upstream] = { ...(it.entry as Entry), blob: gitBlobSha(bytes) };
       return true;
     }
     case "caseTwin": {
@@ -128,8 +216,10 @@ function mutate(s: Setup, m: Mutation, pick: number): boolean {
       if (!shipped.length) return false;
       const twin = at(shipped).target.replace("skills/k", "skills/K");
       const name = s.names[pick % s.names.length];
-      put(join(s.vendorRoot, name, twin), "twin\n");
-      s.manifest.sources[name].files[twin] = { action: "copy", blob: blob("twin\n") };
+      // Shipped with `to`, so the vendored file never shares a folder with the original on a case-insensitive volume.
+      const upstream = `agents/twin${pick}.md`;
+      put(join(s.vendorRoot, name, upstream), "twin\n");
+      s.manifest.sources[name].files[upstream] = { action: "copy", blob: blob("twin\n"), to: twin };
       return true;
     }
     case "localSymlink": {
@@ -162,11 +252,22 @@ describe("importer properties (Hegel)", () => {
       const s = draw(tc);
       sync(s, "write");
       const before = snapshot(s.outDir);
-      const m = tc.draw(gs.sampledFrom<Mutation>(["byte", "unlisted", "count", "localAtOmit", "caseTwin", "localSymlink"]), "mutation");
+      const m = tc.draw(gs.sampledFrom(Object.keys(MUTATIONS) as Mutation[]), "mutation");
       const pick = tc.draw(gs.integers({ minValue: 0, maxValue: 1000 }), "pick");
       tc.assume(mutate(s, m, pick));
-      expect(() => sync(s, "write")).toThrow();
+      expect(() => sync(s, "write")).toThrow(MUTATIONS[m]);
       expect(snapshot(s.outDir)).toEqual(before);
+    }, CASES));
+
+  test("(4) write over a dirty output folder gives the same tree as a clean write", () =>
+    hegel.test((tc) => {
+      const s = draw(tc);
+      sync(s, "write");
+      const clean = snapshot(s.outDir);
+      for (const f of Object.keys(clean)) if (tc.draw(gs.booleans(), "dirty")) writeFileSync(join(s.outDir, f), "changed\n");
+      put(join(s.outDir, tc.draw(gs.sampledFrom(["stray.md", "k0/stray.md", "zz/deep/stray.md"]), "stray")), "stray\n");
+      sync(s, "write");
+      expect(snapshot(s.outDir)).toEqual(clean);
     }, CASES));
 
   test("(3) check passes after write and fails after any change to the output", () =>

@@ -39,6 +39,7 @@ The importer stops before it writes anything when:
 - a folder under `vendor/` is not a source, or a source has no folder (source mismatch);
 - a file in `vendor/<source>/` has no entry in that source, or an entry has no file (inventory mismatch);
 - a vendored file's blob id differs from the manifest `blob`;
+- a `transform` file is not valid UTF-8 (its bytes would change outside the edits; ship it with `copy`);
 - an edit `find` occurs a different number of times than its `count`;
 - an edit `find` is the whole file (whole-file rewrites lost behavior in aaalexliu/pstack-pi `0a6f170`; use narrow anchors);
 - a `copy` or `transform` entry ships outside `skills/` (its `to`, or its upstream path without `to`);
