@@ -8,7 +8,7 @@
 // Omits sit outside and under skills/, and some are tied with shippedBy to the source that ships the same path. Each
 // mutation of (2) expects its own error, so a check that is removed is caught even when a later step would also throw.
 import { describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
@@ -29,6 +29,20 @@ const put = (file: string, body: string, executable = false) => {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, body);
   chmodSync(file, executable ? 0o755 : 0o644);
+};
+
+// Every temporary tree a draw made (`made`, for the cleanup check) and the ones not yet removed (`live`).
+const made: string[] = [];
+const live: string[] = [];
+
+/** Runs one Hegel case and removes every tree its draws made, also when the case fails or is rejected. */
+const cleaned = (body: (tc: TestCase) => void) => (tc: TestCase) => {
+  const start = live.length;
+  try {
+    body(tc);
+  } finally {
+    for (const root of live.splice(start)) rmSync(root, { recursive: true, force: true });
+  }
 };
 
 function draw(tc: TestCase): Setup {
@@ -73,6 +87,8 @@ function draw(tc: TestCase): Setup {
         entry: { action: "omit", blob: blob(body), reason: "the other source ships it", shippedBy: names[it.source] } });
     }
   const root = mkdtempSync(join(tmpdir(), "pstack-sync-prop-"));
+  made.push(root);
+  live.push(root);
   const vendorRoot = join(root, "vendor");
   const localDir = join(root, "local");
   const manifest: Manifest = { sources: {} };
@@ -244,8 +260,22 @@ function mutate(s: Setup, m: Mutation, pick: number): boolean {
 }
 
 describe("importer properties (Hegel)", () => {
+  test("every draw removes its temporary tree, also when the case fails", () => {
+    const from = made.length;
+    expect(() =>
+      hegel.test(cleaned((tc) => {
+        const s = draw(tc);
+        sync(s, "write");
+        throw new Error("this case fails on purpose");
+      }), { testCases: 5 }),
+    ).toThrow();
+    hegel.test(cleaned((tc) => { sync(draw(tc), "write"); }), { testCases: 5 });
+    expect(made.length).toBeGreaterThan(from);
+    expect(made.slice(from).filter((root) => existsSync(root))).toEqual([]);
+  });
+
   test("(1) a valid setup ships exactly its vendored, transformed and local files, once each", () =>
-    hegel.test((tc) => {
+    hegel.test(cleaned((tc) => {
       const s = draw(tc);
       sync(s, "write");
       const want: Record<string, string> = {};
@@ -256,10 +286,10 @@ describe("importer properties (Hegel)", () => {
         want[key] = `${it.executable ? "x" : "-"}:${Buffer.from(it.expected).toString("base64")}`;
       }
       expect(snapshot(s.outDir)).toEqual(want);
-    }, CASES));
+    }), CASES));
 
   test("(2) any single mutation throws and leaves outDir as it was", () =>
-    hegel.test((tc) => {
+    hegel.test(cleaned((tc) => {
       const s = draw(tc);
       sync(s, "write");
       const before = snapshot(s.outDir);
@@ -268,10 +298,10 @@ describe("importer properties (Hegel)", () => {
       tc.assume(mutate(s, m, pick));
       expect(() => sync(s, "write")).toThrow(MUTATIONS[m]);
       expect(snapshot(s.outDir)).toEqual(before);
-    }, CASES));
+    }), CASES));
 
   test("(4) write over a dirty output folder gives the same tree as a clean write", () =>
-    hegel.test((tc) => {
+    hegel.test(cleaned((tc) => {
       const s = draw(tc);
       sync(s, "write");
       const clean = snapshot(s.outDir);
@@ -279,10 +309,10 @@ describe("importer properties (Hegel)", () => {
       put(join(s.outDir, tc.draw(gs.sampledFrom(["stray.md", "k0/stray.md", "zz/deep/stray.md"]), "stray")), "stray\n");
       sync(s, "write");
       expect(snapshot(s.outDir)).toEqual(clean);
-    }, CASES));
+    }), CASES));
 
   test("(3) check passes after write and fails after any change to the output", () =>
-    hegel.test((tc) => {
+    hegel.test(cleaned((tc) => {
       const s = draw(tc);
       sync(s, "write");
       expect(() => sync(s, "check")).not.toThrow();
@@ -303,5 +333,5 @@ describe("importer properties (Hegel)", () => {
       }
       if (change === "emptyDir") mkdirSync(join(s.outDir, "empty/inner"), { recursive: true });
       expect(() => sync(s, "check")).toThrow(/drift between/);
-    }, CASES));
+    }), CASES));
 });
