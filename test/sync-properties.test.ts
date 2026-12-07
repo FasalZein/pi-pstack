@@ -460,7 +460,7 @@ const BAD_ENTRIES: [string, (blob: string) => unknown, RegExp][] = [
   ["to with a backslash", (b) => ({ action: "copy", blob: b, to: "skills/b\\x.md" }), /`to` must be a canonical relative path/],
   ["to the skills folder itself", (b) => ({ action: "copy", blob: b, to: "skills" }), /only files under skills\/ can ship/],
   ["to a sibling of skills", (b) => ({ action: "copy", blob: b, to: "skillsx/a.md" }), /only files under skills\/ can ship/],
-  ["shippedBy on a copy", (b) => ({ action: "copy", blob: b, shippedBy: "src1" }), /shippedBy is only allowed on an omit entry/],
+  ["shippedBy on a copy", (b) => ({ action: "copy", blob: b, shippedBy: "src1" }), /shippedBy does not belong to a copy entry/],
   ["shippedBy its own source", (b) => ({ action: "omit", blob: b, reason: "r", shippedBy: "src0" }), /shippedBy names its own source/],
   ["shippedBy empty", (b) => ({ action: "omit", blob: b, reason: "r", shippedBy: "" }), /shippedBy must name a source/],
   ["shippedBy a number", (b) => ({ action: "omit", blob: b, reason: "r", shippedBy: 5 }), /shippedBy must name a source/],

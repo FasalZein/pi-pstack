@@ -560,7 +560,7 @@ describe("runSync several sources", () => {
     }
     const onCopy = src({ "skills/a/SKILL.md": { action: "copy", blob: blob("b\n"), shippedBy: "one" } as never });
     expect(() => runSync({ vendorRoot: fx.vendorRoot, outDir: join(fx.root, "out-copy"), mode: "write", manifest: { sources: { one, two: onCopy } } }))
-      .toThrow(/shippedBy is only allowed on an omit entry/);
+      .toThrow(/two:skills\/a\/SKILL\.md: shippedBy does not belong to a copy entry/);
   });
 
   test("a vendor folder without a source, or a source without a vendor folder, fails", () => {

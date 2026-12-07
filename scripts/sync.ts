@@ -110,7 +110,6 @@ function checkedEntry(label: string, raw: unknown): Entry {
   const action = raw.action;
   if (action !== "copy" && action !== "transform" && action !== "omit")
     throw new Error(`${label}: unknown action ${JSON.stringify(action)}; use copy, transform or omit`);
-  if ("shippedBy" in raw && action !== "omit") throw new Error(`${label}: shippedBy is only allowed on an omit entry`);
   const stray = Object.keys(raw).filter((k) => !ENTRY_KEYS[action].includes(k));
   if (stray.length) throw new Error(`${label}: ${stray.join(", ")} does not belong to a ${action} entry`);
   if (typeof raw.blob !== "string") throw new Error(`${label}: \`blob\` must be the git blob id of the upstream file`);
