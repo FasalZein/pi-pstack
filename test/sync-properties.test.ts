@@ -118,6 +118,7 @@ const MUTATIONS = {
   unlink: /shippedBy src\d, but src\d does not ship/,
   nonUtf8: /a transform needs valid UTF-8/,
   localSymlink: /a symlink cannot ship/,
+  vendorSymlink: /vendor\/src\d\/skills\/linked\/SKILL\.md: a symlink cannot ship/,
 } as const;
 type Mutation = keyof typeof MUTATIONS;
 
@@ -229,6 +230,16 @@ function mutate(s: Setup, m: Mutation, pick: number): boolean {
       writeFileSync(join(s.root, "elsewhere.md"), "x\n");
       return true;
     }
+    case "vendorSymlink": {
+      // Listed or not, a symlink in vendor/ is refused: a file or folder it points to is not the pinned upstream copy.
+      const name = s.names[pick % s.names.length];
+      const link = join(s.vendorRoot, name, "skills/linked/SKILL.md");
+      mkdirSync(dirname(link), { recursive: true });
+      writeFileSync(join(s.root, "elsewhere.md"), "x\n");
+      symlinkSync(join(s.root, "elsewhere.md"), link);
+      if (pick % 2) s.manifest.sources[name].files["skills/linked/SKILL.md"] = { action: "copy", blob: blob("x\n") };
+      return true;
+    }
   }
 }
 
@@ -276,7 +287,7 @@ describe("importer properties (Hegel)", () => {
       sync(s, "write");
       expect(() => sync(s, "check")).not.toThrow();
       const files = Object.keys(snapshot(s.outDir));
-      const change = tc.draw(gs.sampledFrom(["extra", "byte", "delete", "mode"] as const), "change");
+      const change = tc.draw(gs.sampledFrom(["extra", "byte", "delete", "mode", "symlink", "danglingSymlink", "emptyDir"] as const), "change");
       const pick = tc.draw(gs.integers({ minValue: 0, maxValue: 1000 }), "pick");
       tc.assume(change === "extra" || files.length > 0);
       const file = join(s.outDir, files[pick % Math.max(files.length, 1)] ?? "");
@@ -284,6 +295,13 @@ describe("importer properties (Hegel)", () => {
       if (change === "byte") writeFileSync(file, Buffer.concat([readFileSync(file), Buffer.from("!")]));
       if (change === "delete") unlinkSync(file);
       if (change === "mode") chmodSync(file, statSync(file).mode & 0o111 ? 0o644 : 0o755);
+      // A fresh import makes no symlink and no empty folder, so either one in the output is drift.
+      if (change === "symlink" || change === "danglingSymlink") {
+        const at = join(s.outDir, tc.draw(gs.sampledFrom(["linked.md", "k0/linked.md", "zz/linked"]), "link at"));
+        mkdirSync(dirname(at), { recursive: true });
+        symlinkSync(change === "symlink" && files.length ? join(s.outDir, files[0]) : join(s.root, "nowhere"), at);
+      }
+      if (change === "emptyDir") mkdirSync(join(s.outDir, "empty/inner"), { recursive: true });
       expect(() => sync(s, "check")).toThrow(/drift between/);
     }, CASES));
 });

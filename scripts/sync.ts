@@ -3,7 +3,7 @@
 // Any mismatch (sources, inventory, blob, anchor count, targets) aborts before output is touched.
 // Usage: bun scripts/sync.ts [--check]
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, posix, relative, resolve, sep } from "node:path";
 
 export type Edit = { find: string; replace: string; count: number };
@@ -52,28 +52,37 @@ export function gitBlobSha(bytes: Buffer): string {
 }
 
 /**
- * The files under `dir`. With `noLinks`, a symlink is an error (a local file must be the file itself), and so is an
- * entry whose path is not canonical: a backslash in a name (one legal file name on POSIX, which would read as other
- * folders), or an empty, `.` or `..` component.
+ * The tree under `dir`: `files` are the regular files, `other` every entry an import never makes (a symlink, a FIFO,
+ * a socket or device, an empty folder) and every name with a backslash (one legal file name on POSIX, which would read
+ * as other folders). Paths use "/".
  */
-function listFiles(dir: string, noLinks?: { label: string }): string[] {
-  if (!existsSync(dir)) return [];
-  const entries = readdirSync(dir, { recursive: true, withFileTypes: true });
-  if (noLinks)
-    for (const d of entries) {
-      const parts = relative(dir, join(d.parentPath, d.name)).split(sep);
-      const path = parts.join("/");
-      if (parts.some((s) => s.includes("\\")))
-        throw new Error(`${noLinks.label}/${path}: a local file name cannot hold a backslash; rename it`);
-      if (parts.some((s) => s === "" || s === "." || s === ".."))
-        throw new Error(`${noLinks.label}/${path}: a local path must be canonical`);
-      if (d.isSymbolicLink())
-        throw new Error(`${noLinks.label}/${path}: a symlink cannot ship; put the file itself under ${noLinks.label}/`);
-    }
-  return entries
-    .filter((d) => d.isFile())
-    .map((d) => relative(dir, join(d.parentPath, d.name)).split("\\").join("/"))
-    .sort();
+function listTree(dir: string): { files: string[]; other: string[] } {
+  if (!existsSync(dir)) return { files: [], other: [] };
+  const files: string[] = [];
+  const other: string[] = [];
+  for (const d of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    const full = join(d.parentPath, d.name);
+    const path = relative(dir, full).split(sep).join("/");
+    if (d.name.includes("\\")) other.push(path);
+    else if (d.isFile()) files.push(path);
+    else if (!d.isDirectory() || readdirSync(full).length === 0) other.push(path);
+  }
+  return { files: files.sort(), other: other.sort() };
+}
+
+/**
+ * The files of an input tree (vendor/<source>, local/). Every entry must be a regular file or a folder: a symlink or
+ * a special entry is an error (put the file itself there), and so is a backslash in a name.
+ */
+function listInputFiles(dir: string, label: string): string[] {
+  const { files, other } = listTree(dir);
+  for (const path of other) {
+    if (path.split("/").some((s) => s.includes("\\"))) throw new Error(`${label}/${path}: a ${label === "local" ? "local" : "vendored"} file name cannot hold a backslash; rename it`);
+    const st = lstatSync(join(dir, path));
+    if (st.isSymbolicLink()) throw new Error(`${label}/${path}: a symlink cannot ship; put the file itself under ${label}/`);
+    if (!st.isDirectory()) throw new Error(`${label}/${path}: not a regular file; only files and folders can be imported`);
+  }
+  return files;
 }
 
 function countOccurrences(text: string, find: string): number {
@@ -168,7 +177,7 @@ function checkedSources(vendorRoot: string, manifest: Manifest): string[] {
 }
 
 function checkedInventory(name: string, vendorDir: string, source: Source): string[] {
-  const upstream = listFiles(vendorDir);
+  const upstream = listInputFiles(vendorDir, `vendor/${name}`);
   const listed = Object.keys(source.files).sort();
   const unlisted = upstream.filter((p) => !Object.hasOwn(source.files, p));
   const missing = listed.filter((p) => !upstream.includes(p));
@@ -241,7 +250,7 @@ export function buildOutput(vendorRoot: string, manifest: Manifest, localDir?: s
     if (!ships.has(path)) throw new Error(`${label}: shippedBy ${shippedBy}, but ${shippedBy} does not ship ${path}; decide whether the file may leave skills/`);
   }
   // A local file adds to the upstream tree; it never replaces an upstream file, shipped (requireDistinctTargets) or omitted.
-  const local = localDir === undefined ? [] : listFiles(localDir, { label: "local" });
+  const local = localDir === undefined ? [] : listInputFiles(localDir, "local");
   for (const path of local) {
     if (!path.startsWith(SHIPPED_PREFIX)) throw new Error(`local/${path}: only files under ${SHIPPED_PREFIX} can ship`);
     const blocking = omitted.get(path.toLowerCase()) ?? [];
@@ -256,12 +265,12 @@ export function buildOutput(vendorRoot: string, manifest: Manifest, localDir?: s
 }
 
 function checkOutput(outDir: string, out: Map<string, OutputFile>): void {
-  const existing = listFiles(outDir);
+  const { files: existing, other } = listTree(outDir);
   const missing = [...out.keys()].filter((p) => !existing.includes(p));
   const extra = existing.filter((p) => !out.has(p));
   const changed = existing.filter((p) => out.has(p) && !readFileSync(join(outDir, p)).equals(out.get(p)!.bytes));
   const modeChanged = existing.filter((p) => out.has(p) && isExecutable(join(outDir, p)) !== out.get(p)!.executable);
-  if (missing.length || extra.length || changed.length || modeChanged.length) {
+  if (missing.length || extra.length || changed.length || modeChanged.length || other.length) {
     throw new Error(
       [
         `drift between ${outDir} and a fresh import (run: bun scripts/sync.ts)`,
@@ -269,6 +278,7 @@ function checkOutput(outDir: string, out: Map<string, OutputFile>): void {
         ...modeChanged.map((p) => `  mode: ${p}`),
         ...missing.map((p) => `  missing: ${p}`),
         ...extra.map((p) => `  extra: ${p}`),
+        ...other.map((p) => `  not a file: ${p}`),
       ].join("\n"),
     );
   }
