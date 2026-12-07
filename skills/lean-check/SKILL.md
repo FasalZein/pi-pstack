@@ -18,7 +18,7 @@ Pick a function when a wrong result would be expensive, tests would likely miss 
 
 ## Before you start
 
-- Lean `v4.36.0`, the `lean` and `lake` on PATH, pinned by the repository or by Nix (not an elan install): `lean-check/lean/lean-toolchain` names it (`leanprover/lean4:v4.36.0`), and the tool runs them only in `lean-check/lean`. `lean --version` and `lake --version` in `lean-check/lean` must both name exactly that version; any other version, or a file that names another, stops the tool with exit 2. When either is missing, stop and tell the owner: "lean-check needs Lean v4.36.0 on PATH (lean and lake, from Nix)". Installing it is the owner's decision. A Lean upgrade can change how Lean prints a statement: an approved claim then shows "changed after approval" and needs the owner's approval again.
+- Lean `v4.36.0`, the `lean` and `lake` on PATH, pinned by the repository or by Nix (not an elan install): `lean-check/lean/lean-toolchain` names it (`leanprover/lean4:v4.36.0`), and the tool runs them only in `lean-check/lean`. With no `lean-toolchain` file, the tool runs the `lean` and `lake` on PATH when they are `v4.36.0`. `lean --version` and `lake --version` in `lean-check/lean` must both name exactly that version; any other version, or a file that names another, stops the tool with exit 2. When either is missing, stop and tell the owner: "lean-check needs Lean v4.36.0 on PATH (lean and lake, from Nix)". Installing it is the owner's decision. A Lean upgrade can change how Lean prints a statement: an approved claim then shows "changed after approval" and needs the owner's approval again.
 - The `statechart` skill must sit beside this one (`<skills>/statechart`): `audit` runs its Lean mode.
 
 ## Steps

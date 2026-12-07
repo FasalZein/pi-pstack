@@ -206,6 +206,8 @@ case_ ctor-idx "check: everything holds" '
   perl -0pi -e "s/def discountCents/inductive Tier where\n  | low\n  | high\n  deriving DecidableEq\n\ndef discountCents/; s/(    if priceCents ≤ 0)/    if Tier.high = Tier.low then 0 else\n\$1/" $M
   perl -0pi -e "s/  unfold discountCents\n  dsimp only\n/  unfold discountCents\n  dsimp only\n  rw [if_neg (by decide : ¬ Tier.high = Tier.low)]\n/g" $S
   grep -q "Tier.high = Tier.low then" $M && [ "$(grep -c if_neg $S)" -eq 2 ]' 0
+# no-toolchain: no per-repository pin is demanded; with no lean-toolchain file the Lean v4.36.0 on PATH runs.
+case_ no-toolchain "check: everything holds" 'rm lean-check/lean/lean-toolchain' 0
 drain
 [ "$failed" -eq 0 ] || { echo FAIL >&2; exit 1; }
 echo PASS

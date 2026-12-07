@@ -3626,7 +3626,7 @@
             },
             {
               "find": "- Lean `v4.36.0`, installed with elan: `lean-check/lean/lean-toolchain` names it (`leanprover/lean4:v4.36.0`), elan runs that version for every `lean` and `lake` started in `lean-check/lean`, and the tool runs them only there.",
-              "replace": "- Lean `v4.36.0`, the `lean` and `lake` on PATH, pinned by the repository or by Nix (not an elan install): `lean-check/lean/lean-toolchain` names it (`leanprover/lean4:v4.36.0`), and the tool runs them only in `lean-check/lean`.",
+              "replace": "- Lean `v4.36.0`, the `lean` and `lake` on PATH, pinned by the repository or by Nix (not an elan install): `lean-check/lean/lean-toolchain` names it (`leanprover/lean4:v4.36.0`), and the tool runs them only in `lean-check/lean`. With no `lean-toolchain` file, the tool runs the `lean` and `lake` on PATH when they are `v4.36.0`.",
               "count": 1
             },
             {
@@ -3742,8 +3742,23 @@
           "blob": "626b37b686e0511dea3d57f57482a4d94ec8c007",
           "edits": [
             {
-              "find": "names Lean v${version}; elan runs it)`",
-              "replace": "names Lean v${version}; put that Lean on PATH, pinned by the repository or by Nix)`",
+              "find": " * The project's Lean: the supported version lean-check/lean/lean-toolchain names, and lean and lake started in\n",
+              "replace": " * The project's Lean: the supported version lean-check/lean/lean-toolchain names (with no such file, the newest supported\n * version: no per-repository pin is demanded), and lean and lake started in\n",
+              "count": 1
+            },
+            {
+              "find": "  if (!fs.existsSync(file)) throw new SetupError(`find Lean: lean-check/lean/lean-toolchain is missing; write leanprover/lean4:v${SUPPORTED_LEAN[0]} there`);\n  const version = supportedToolchain(readText(\"read lean-toolchain\", file), \"lean-check/lean/lean-toolchain\");\n",
+              "replace": "  const pinned = fs.existsSync(file);\n  const version = pinned ? supportedToolchain(readText(\"read lean-toolchain\", file), \"lean-check/lean/lean-toolchain\") : SUPPORTED_LEAN[0];\n  const wants = pinned ? `lean-check/lean/lean-toolchain names v${version}` : `lean-check runs Lean v${version} (no lean-check/lean/lean-toolchain)`;\n",
+              "count": 1
+            },
+            {
+              "find": "(lean-check/lean/lean-toolchain names Lean v${version}; elan runs it)`",
+              "replace": "(${wants}; put that Lean on PATH, pinned by the repository or by Nix)`",
+              "count": 1
+            },
+            {
+              "find": ", but lean-check/lean/lean-toolchain names v${version}`);",
+              "replace": ", but ${wants}`);",
               "count": 1
             }
           ]

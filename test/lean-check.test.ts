@@ -597,7 +597,8 @@ exit $code
   const bin = join(base, "bin");
   // Like elan, the stand-ins are the version that lean-toolchain in the working folder names, and the default 4.30.0
   // (no version lean-check runs) elsewhere. ./lean-version, when present, stands for another build (another toolchain).
-  const tcVersion = "v=$(sed -n 's/^leanprover\\/lean4:v//p' lean-toolchain 2>/dev/null); v=${v:-4.30.0}";
+  // pi-pstack: bin/default-version, when present, is the version of the Lean on PATH where no lean-toolchain names one.
+  const tcVersion = "v=$(sed -n 's/^leanprover\\/lean4:v//p' lean-toolchain 2>/dev/null); v=${v:-$(cat \"$(dirname \"$0\")/default-version\" 2>/dev/null || echo 4.30.0)}";
   write(join(bin, "lean"), `#!/bin/sh\n${tcVersion}\ncat "$(dirname "$0")/lean-version" 2>/dev/null || echo "Lean (version $v, stand-in)"\n`, 0o755);
   write(join(bin, "lake"), [
     "#!/bin/sh",
@@ -965,15 +966,33 @@ describe("check (end to end with stand-ins)", () => {
     }
   });
 
-  test("an unsupported or missing lean-toolchain, or a Lean that is not the one it names, is exit 2", SPAWNS, () => {
+  test("an unsupported lean-toolchain, or a Lean that is not the one it names, is exit 2", SPAWNS, () => {
     const p = ready();
     p.write("lean-check/lean/lean-toolchain", "leanprover/lean4:v4.35.0\n");
     expect(p.run("check")).toMatchObject({ code: 2, out: expect.stringContaining('lean-check/lean/lean-toolchain names "leanprover/lean4:v4.35.0"') });
-    rmSync(join(p.dir, "lean-check/lean/lean-toolchain"));
-    expect(p.run("check")).toMatchObject({ code: 2, out: expect.stringContaining("lean-check/lean/lean-toolchain is missing") });
     p.write("lean-check/lean/lean-toolchain", "leanprover/lean4:v4.36.0\n");
     writeFileSync(join(p.base, "bin/lean-version"), "Lean (version 4.34.1, not elan)\n");
     expect(p.run("check")).toMatchObject({ code: 2, out: expect.stringContaining("names v4.36.0") });
+  });
+
+  // pi-pstack: no per-repository pin is demanded. Without lean-check/lean/lean-toolchain, the lean and lake on PATH run
+  // when they are the supported version; another version, or no Lean on PATH, is still exit 2.
+  test("without a lean-toolchain file, the Lean on PATH runs when it is v4.36.0, and any other or none is exit 2", SPAWNS, () => {
+    const p = ready();
+    rmSync(join(p.dir, "lean-check/lean/lean-toolchain"));
+    const wrong = p.run("statements", "f");
+    expect(wrong).toMatchObject({ code: 2, out: expect.stringMatching(/lean --version in lean-check\/lean says .*4\.30\.0.*, but lean-check runs Lean v4\.36\.0 \(no lean-check\/lean\/lean-toolchain\)/) });
+    writeFileSync(join(p.base, "bin/default-version"), "4.36.0");
+    expect(p.run("statements", "f")).toMatchObject({ code: 0, out: expect.stringContaining("f_doubles") });
+    // No lean and lake at all: PATH holds only node and bun beside the system folders.
+    const only = join(p.base, "only-js");
+    mkdirSync(only, { recursive: true });
+    for (const tool of ["node", "bun"]) {
+      const at = spawnSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" }).stdout.trim();
+      if (at) symlinkSync(at, join(only, tool));
+    }
+    const r = spawnSync(join(p.base, "skills/lean-check/scripts/lean-check"), ["statements", "f"], { cwd: p.dir, encoding: "utf8", env: { ...process.env, PATH: `${only}:/usr/bin:/bin`, XDG_CACHE_HOME: join(p.base, "cache") } });
+    expect({ code: r.status, out: r.stdout + r.stderr }).toMatchObject({ code: 2, out: expect.stringContaining("find Lean: lean is not on PATH (lean-check runs Lean v4.36.0") });
   });
 
   // Fable review F3: two theorems of the spec with one short name showed one verdict (a sorry one as clean).

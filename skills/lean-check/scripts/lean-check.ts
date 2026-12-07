@@ -84,18 +84,20 @@ function run(cmd: Command, who: string, input = "", cwd = root): string {
 // ---- Lean
 
 /**
- * The project's Lean: the supported version lean-check/lean/lean-toolchain names, and lean and lake started in
+ * The project's Lean: the supported version lean-check/lean/lean-toolchain names (with no such file, the newest supported
+ * version: no per-repository pin is demanded), and lean and lake started in
  * lean-check/lean (where elan reads that file, as for every other lean and lake lean-check runs) must both be exactly it.
  */
 function requireLean() {
   const file = join(leanDir, "lean-toolchain");
-  if (!fs.existsSync(file)) throw new SetupError(`find Lean: lean-check/lean/lean-toolchain is missing; write leanprover/lean4:v${SUPPORTED_LEAN[0]} there`);
-  const version = supportedToolchain(readText("read lean-toolchain", file), "lean-check/lean/lean-toolchain");
+  const pinned = fs.existsSync(file);
+  const version = pinned ? supportedToolchain(readText("read lean-toolchain", file), "lean-check/lean/lean-toolchain") : SUPPORTED_LEAN[0];
+  const wants = pinned ? `lean-check/lean/lean-toolchain names v${version}` : `lean-check runs Lean v${version} (no lean-check/lean/lean-toolchain)`;
   for (const tool of ["lean", "lake"]) {
     const res = spawnSync(tool, ["--version"], { cwd: leanDir, encoding: "utf8" });
-    if (res.error) throw new SetupError(`find Lean: ${tool} is not on PATH (lean-check/lean/lean-toolchain names Lean v${version}; put that Lean on PATH, pinned by the repository or by Nix)`);
+    if (res.error) throw new SetupError(`find Lean: ${tool} is not on PATH (${wants}; put that Lean on PATH, pinned by the repository or by Nix)`);
     if (res.status !== 0 || !isLeanVersion(res.stdout, version))
-      throw new SetupError(`find Lean: ${tool} --version in lean-check/lean says ${JSON.stringify((res.stdout || res.stderr).trim())}, but lean-check/lean/lean-toolchain names v${version}`);
+      throw new SetupError(`find Lean: ${tool} --version in lean-check/lean says ${JSON.stringify((res.stdout || res.stderr).trim())}, but ${wants}`);
   }
 }
 
