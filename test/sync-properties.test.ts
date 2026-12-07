@@ -437,34 +437,34 @@ const withUmask = (mask: number, f: () => void) => {
 };
 
 const BAD_ENTRIES: [string, (blob: string) => unknown, RegExp][] = [
-  ["unknown action", (b) => ({ action: "Copy", blob: b }), /action/],
-  ["no action", (b) => ({ blob: b }), /action/],
-  ["null entry", () => null, /entry/],
-  ["transform without edits", (b) => ({ action: "transform", blob: b }), /edits/],
-  ["transform with empty edits", (b) => ({ action: "transform", blob: b, edits: [] }), /edits/],
-  ["edits not an array", (b) => ({ action: "transform", blob: b, edits: {} }), /edits/],
-  ["edit null", (b) => ({ action: "transform", blob: b, edits: [null] }), /edit/],
-  ["replace missing", (b) => ({ action: "transform", blob: b, edits: [{ find: "x", count: 1 }] }), /replace/],
-  ["find a number that occurs", (b) => ({ action: "transform", blob: b, edits: [{ find: 5, replace: "y", count: 2 }] }), /find/],
-  ["replace a number", (b) => ({ action: "transform", blob: b, edits: [{ find: "x", replace: 5, count: 1 }] }), /replace/],
-  ["unknown edit key", (b) => ({ action: "transform", blob: b, edits: [{ find: "x", replace: "y", count: 1, all: true }] }), /all/],
+  ["unknown action", (b) => ({ action: "Copy", blob: b }), /unknown action "Copy"/],
+  ["no action", (b) => ({ blob: b }), /unknown action undefined/],
+  ["null entry", () => null, /an entry must be an object/],
+  ["transform without edits", (b) => ({ action: "transform", blob: b }), /a transform needs a non-empty list of edits/],
+  ["transform with empty edits", (b) => ({ action: "transform", blob: b, edits: [] }), /a transform needs a non-empty list of edits/],
+  ["edits not an array", (b) => ({ action: "transform", blob: b, edits: {} }), /a transform needs a non-empty list of edits/],
+  ["edit null", (b) => ({ action: "transform", blob: b, edits: [null] }), /edit 1 must be an object/],
+  ["replace missing", (b) => ({ action: "transform", blob: b, edits: [{ find: "x", count: 1 }] }), /edit 1: `replace` must be a string/],
+  ["find a number that occurs", (b) => ({ action: "transform", blob: b, edits: [{ find: 5, replace: "y", count: 2 }] }), /edit 1: `find` must be a string/],
+  ["replace a number", (b) => ({ action: "transform", blob: b, edits: [{ find: "x", replace: 5, count: 1 }] }), /edit 1: `replace` must be a string/],
+  ["unknown edit key", (b) => ({ action: "transform", blob: b, edits: [{ find: "x", replace: "y", count: 1, all: true }] }), /edit 1: all is not an edit field/],
   ...([0, -1, 1.5, "1", null] as unknown[]).map((count): [string, (b: string) => unknown, RegExp] => [
-    `count ${JSON.stringify(count)}`, (b) => ({ action: "transform", blob: b, edits: [{ find: "x", replace: "y", count }] }), /count/]),
+    `count ${JSON.stringify(count)}`, (b) => ({ action: "transform", blob: b, edits: [{ find: "x", replace: "y", count }] }), /anchor count must be a positive integer/]),
   ["find the whole file", (b) => ({ action: "transform", blob: b, edits: [{ find: ">5 x 5", replace: "y", count: 1 }] }), /whole-file rewrite/],
-  ["omit without reason", (b) => ({ action: "omit", blob: b }), /reason/],
-  ["omit with an empty reason", (b) => ({ action: "omit", blob: b, reason: "" }), /reason/],
-  ["to on an omit", (b) => ({ action: "omit", blob: b, reason: "r", to: "skills/b/x.md" }), /to/],
-  ["edits on a copy", (b) => ({ action: "copy", blob: b, edits: [{ find: "x", replace: "y", count: 1 }] }), /edits/],
-  ["misspelt key", (b) => ({ action: "omit", blob: b, reason: "r", shipedBy: "src1" }), /shipedBy/],
-  ["blob missing", () => ({ action: "copy" }), /blob/],
+  ["omit without reason", (b) => ({ action: "omit", blob: b }), /an omit needs a reason/],
+  ["omit with an empty reason", (b) => ({ action: "omit", blob: b, reason: "" }), /an omit needs a reason/],
+  ["to on an omit", (b) => ({ action: "omit", blob: b, reason: "r", to: "skills/b/x.md" }), /to does not belong to a omit entry/],
+  ["edits on a copy", (b) => ({ action: "copy", blob: b, edits: [{ find: "x", replace: "y", count: 1 }] }), /edits does not belong to a copy entry/],
+  ["misspelt key", (b) => ({ action: "omit", blob: b, reason: "r", shipedBy: "src1" }), /shipedBy does not belong to a omit entry/],
+  ["blob missing", () => ({ action: "copy" }), /`blob` must be the git blob id/],
   ["to with a backslash", (b) => ({ action: "copy", blob: b, to: "skills/b\\x.md" }), /`to` must be a canonical relative path/],
   ["to the skills folder itself", (b) => ({ action: "copy", blob: b, to: "skills" }), /only files under skills\/ can ship/],
   ["to a sibling of skills", (b) => ({ action: "copy", blob: b, to: "skillsx/a.md" }), /only files under skills\/ can ship/],
-  ["shippedBy on a copy", (b) => ({ action: "copy", blob: b, shippedBy: "src1" }), /shippedBy is only allowed on an omit/],
-  ["shippedBy its own source", (b) => ({ action: "omit", blob: b, reason: "r", shippedBy: "src0" }), /own source/],
-  ["shippedBy empty", (b) => ({ action: "omit", blob: b, reason: "r", shippedBy: "" }), /must name a source/],
-  ["shippedBy a number", (b) => ({ action: "omit", blob: b, reason: "r", shippedBy: 5 }), /must name a source/],
-  ["shippedBy no source", (b) => ({ action: "omit", blob: b, reason: "r", shippedBy: "nope" }), /is not a source/],
+  ["shippedBy on a copy", (b) => ({ action: "copy", blob: b, shippedBy: "src1" }), /shippedBy is only allowed on an omit entry/],
+  ["shippedBy its own source", (b) => ({ action: "omit", blob: b, reason: "r", shippedBy: "src0" }), /shippedBy names its own source/],
+  ["shippedBy empty", (b) => ({ action: "omit", blob: b, reason: "r", shippedBy: "" }), /shippedBy must name a source/],
+  ["shippedBy a number", (b) => ({ action: "omit", blob: b, reason: "r", shippedBy: 5 }), /shippedBy must name a source/],
+  ["shippedBy no source", (b) => ({ action: "omit", blob: b, reason: "r", shippedBy: "nope" }), /shippedBy nope, but nope is not a source/],
 ];
 
 type Bad = [string, (s: Fx) => void, RegExp];
@@ -600,9 +600,26 @@ describe("blind property list (Hegel)", () => {
       }
       const flat = (m: Map<string, { bytes: Buffer; executable: boolean }>) =>
         Object.fromEntries([...m].map(([k, v]) => [k, `${v.executable}:${v.bytes.toString("base64")}`]));
-      expect(flat(buildOutput(s.vendorRoot, reordered, s.localDir))).toEqual(flat(buildOutput(s.vendorRoot, s.manifest, s.localDir)));
+      const keys = (m: Map<string, unknown>) => [...m.keys()];
+      const a = buildOutput(s.vendorRoot, reordered, s.localDir);
+      const b = buildOutput(s.vendorRoot, s.manifest, s.localDir);
+      expect(flat(a)).toEqual(flat(b));
+      // Order-dependent oracles: the output lists its files in the same order, and with two faults in two sources the
+      // first one reported is the same, whichever order the manifest names them in.
+      expect(keys(a)).toEqual(keys(b));
+      for (const name of s.names) {
+        const bad = `skills/bad-${name}/x.md`;
+        put(join(s.vendorRoot, name, bad), name);
+        s.manifest.sources[name].files[bad] = { action: "copy", blob: blob("other") };
+        reordered.sources[name].files[bad] = s.manifest.sources[name].files[bad];
+      }
+      const first = errorOf(() => buildOutput(s.vendorRoot, s.manifest, s.localDir));
+      expect(first).toMatch(/^blob mismatch for src0:skills\/bad-src0\/x\.md/);
+      expect(errorOf(() => buildOutput(s.vendorRoot, reordered, s.localDir))).toBe(first);
     }), CASES), LONG);
 
+  // P9 holds by construction (both modes call buildOutput before anything else); it stays as a guard on that shape.
+  // The part that can fail is P35: a refused write leaves outDir and its parent as they were.
   test("P9 P35 write and check refuse a mutation with the same error, and a refused write changes nothing beside outDir", () =>
     hegel.test(cleaned((tc) => {
       const s = draw(tc);
@@ -679,8 +696,8 @@ describe("blind property list (Hegel)", () => {
       const body = ">5 x 5";
       const s = fixture({ src0: { "skills/a/x.md": { body, entry: make(blob(body)) } }, src1: { "skills/b/y.md": { body: "y" } } });
       const message = errorOf(() => sync(s, "write"));
-      expect(message).toContain("src0:skills/a/x.md");
-      expect(message).toMatch(want);
+      // The error starts with the label of the bad entry and goes on with the error of this case.
+      expect(message).toMatch(new RegExp(`^src0:skills/a/x\\.md(?:: | -> \\S+: )(?:${want.source})`));
       expect(existsSync(s.outDir)).toBe(false);
     }), CASES), LONG);
 
@@ -710,6 +727,22 @@ describe("blind property list (Hegel)", () => {
         : how === "two sources" ? fixture({ src0: { "agents/1.md": first }, src1: { "agents/2.md": second } })
         : fixture({ src0: { "agents/1.md": first } }, { [`skills/t/${b}`]: { body: "2" } });
       expect(() => sync(s, "write")).toThrow(/already ships from/);
+    }), CASES), LONG);
+
+  test("P30 names that are distinct files on a case-insensitive disk both ship", () =>
+    hegel.test(cleaned((tc) => {
+      const [a, b] = tc.draw(gs.sampledFrom([
+        ["\u00e9.md", "e.md"], ["e\u0301.md", "e.md"], ["a.md", "b.md"], ["\u00df.md", "ss.md"], ["xσ.md", "xs.md"], ["\u00c5.md", "A.md"], ["n\u0303.md", "n.md"], ["k\u00e9/f.md", "ke/f.md"],
+      ] as const), "distinct");
+      const how = tc.draw(gs.sampledFrom(["one source", "two sources", "local"] as const), "how");
+      const first = { body: "1", entry: { ...copyOf("1"), to: `skills/t/${a}` } };
+      const second = { body: "2", entry: { ...copyOf("2"), to: `skills/t/${b}` } };
+      const s = how === "one source" ? fixture({ src0: { "agents/1.md": first, "agents/2.md": second } })
+        : how === "two sources" ? fixture({ src0: { "agents/1.md": first }, src1: { "agents/2.md": second } })
+        : fixture({ src0: { "agents/1.md": first } }, { [`skills/t/${b}`]: { body: "2" } });
+      const out = buildOutput(s.vendorRoot, s.manifest, s.localDir);
+      expect(out.get(`t/${a}`)?.bytes.toString()).toBe("1");
+      expect(out.get(`t/${b}`)?.bytes.toString()).toBe("2");
     }), CASES), LONG);
 
   test("P31 a target beneath another file's target is refused, in either order, across case and local/", () =>
@@ -758,7 +791,7 @@ describe("blind property list (Hegel)", () => {
       cpSync(join(import.meta.dir, "../scripts/sync.ts"), join(s.root, "scripts/sync.ts"));
       put(join(s.root, "sync/manifest.json"), JSON.stringify(s.manifest));
       const run = (...args: string[]) => Bun.spawnSync([process.execPath, join(s.root, "scripts/sync.ts"), ...args], { cwd: s.root });
-      const odd = tc.draw(gs.oneOf(gs.sampledFrom(["--chek", "-c", "--check=1", "--dry-run", "check", "--CHECK", "--write"]), gs.text({ minSize: 1, maxSize: 8 })), "argument");
+      const odd = tc.draw(gs.oneOf(gs.sampledFrom(["--chek", "-c", "--check=1", "--dry-run", "check", "--CHECK", "--write"]), gs.text({ alphabet: "-=abck CHEK.é1", minSize: 1, maxSize: 8 })), "argument");
       const args = tc.draw(gs.sampledFrom([[odd], ["--check", odd], [odd, "--check"]]), "arguments");
       const refused = run(...args);
       expect(refused.exitCode).toBe(2);
