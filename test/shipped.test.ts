@@ -190,6 +190,15 @@ describe("shipped skills", () => {
     }
   });
 
+  // Owner rule: lean-check runs only when asked. pi reads disable-model-invocation from the frontmatter and then never
+  // offers the skill to the model; the description says so too.
+  test("keep lean-check asked-only", () => {
+    const head = readFileSync(join(skillsDir, "lean-check/SKILL.md"), "utf8").match(/^---\n([\s\S]*?)\n---\n/)?.[1] ?? "";
+    expect(head.match(/^disable-model-invocation: (.*)$/m)?.[1]).toBe("true");
+    expect(head).toMatch(/Use it when the owner asks \(\/lean-check\)/);
+    expect(head).not.toMatch(/unasked/);
+  });
+
   test("keep the statechart and lean-check launchers executable", () => {
     expect(statSync(join(skillsDir, "statechart/scripts/statechart")).mode & 0o111).not.toBe(0);
     expect(statSync(join(skillsDir, "lean-check/scripts/lean-check")).mode & 0o111).not.toBe(0);
