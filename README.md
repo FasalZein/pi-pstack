@@ -6,7 +6,7 @@ Subagent package: this repo targets **edxeth/pi-subagents** (`https://github.com
 
 Status: the spec is issue #1. 51 skills ship (see Shipped skills and sync).
 
-Upstream licenses: MIT, Copyright (c) 2026 Lauren Tan (pstack); MIT, Copyright (c) 2026 edxeth (formal-verification-suite). This repository: MIT, see [LICENSE](LICENSE). The chart page of `statechart` embeds two fonts (SIL Open Font License 1.1) and Phosphor icons (MIT): their notices are in [`skills/statechart/assets/THIRD-PARTY-NOTICES.md`](skills/statechart/assets/THIRD-PARTY-NOTICES.md).
+Upstream licenses: MIT, Copyright (c) 2026 Lauren Tan (pstack); MIT, Copyright (c) 2026 edxeth (formal-verification-suite; each skill folder that ships its files, `create-formal-verification-skill`, `statechart` and `lean-check`, carries that notice in `NOTICE`). This repository: MIT, see [LICENSE](LICENSE). The chart page of `statechart` embeds two fonts (SIL Open Font License 1.1) and Phosphor icons (MIT): their notices are in [`skills/statechart/assets/THIRD-PARTY-NOTICES.md`](skills/statechart/assets/THIRD-PARTY-NOTICES.md).
 
 ## Shipped skills and sync
 

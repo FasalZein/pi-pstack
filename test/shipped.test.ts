@@ -176,6 +176,20 @@ describe("shipped skills", () => {
     expect(broken).toEqual([]);
   });
 
+  // An installed skill folder (npx skills add ... --skill <name>) holds only skills/<name>/, so each folder that ships
+  // a file of formal-verification-suite carries edxeth's MIT notice itself.
+  test("carry edxeth's licence notice in every skill folder that ships a suite file", () => {
+    const fromSuite = new Set(Object.entries(suite.files).filter(([, e]) => e.action !== "omit")
+      .map(([path, e]) => (("to" in e && e.to) || path).split("/")[1]));
+    expect([...fromSuite].sort()).toEqual([...SUITE_BASE].sort());
+    const licence = readFileSync(join(suiteDir, "LICENSE"), "utf8");
+    for (const name of fromSuite) {
+      const notice = join(skillsDir, name, "NOTICE");
+      expect(existsSync(notice), name).toBe(true);
+      expect(readFileSync(notice, "utf8"), name).toEndWith(`\n\n${licence}`);
+    }
+  });
+
   test("keep the statechart and lean-check launchers executable", () => {
     expect(statSync(join(skillsDir, "statechart/scripts/statechart")).mode & 0o111).not.toBe(0);
     expect(statSync(join(skillsDir, "lean-check/scripts/lean-check")).mode & 0o111).not.toBe(0);
