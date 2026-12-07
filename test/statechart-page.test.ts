@@ -121,8 +121,14 @@ const scriptText = (html: string) => {
   return html.slice(at, html.indexOf("</script", at));
 };
 
+/** Pele 1.9.0 from Nix (owner decision 2026-12-07): the folder STATECHART_PELE names, never a download. */
+function peleFolder(): string {
+  const dir = process.env.STATECHART_PELE;
+  if (!dir) throw new Error("Set STATECHART_PELE to the Nix pele 1.9.0 folder (nix build <nix-platform>#pele --no-link --print-out-paths) to run the page tests.");
+  return dir;
+}
 let pele: Pele;
-const lazyPele = async () => (pele ??= await loadPele());
+const lazyPele = async () => (peleFolder(), (pele ??= await loadPele()));
 
 // Hostile text: HTML, script endings, quotes, newlines, Mermaid syntax, and the patterns of a String.replace
 // replacement string ($&, $`, $', $$), which once wrote the data's own markup into the page.
@@ -371,54 +377,79 @@ const runCaught = (args: string[], env: NodeJS.ProcessEnv) =>
     child.on("close", (status) => done({ status, stderr }));
   });
 
-const offline = (tmp: string) => {
+/** An npm first on PATH that records each call and fails: statechart must never run it. */
+const recordingNpm = (tmp: string) => {
   const bin = join(tmp, "bin");
-  mkdirSync(bin);
-  writeFileSync(join(bin, "npm"), "#!/bin/sh\necho 'npm error code ENOTFOUND' >&2\nexit 1\n", { mode: 0o755 });
-  return bin;
+  mkdirSync(bin, { recursive: true });
+  const log = join(tmp, "npm.log");
+  writeFileSync(join(bin, "npm"), `#!/bin/sh\necho "$*" >> "${log}"\nexit 1\n`, { mode: 0o755 });
+  return { bin, calls: () => (existsSync(log) ? readFileSync(log, "utf8") : "") };
 };
 
 // Requirement: the page never costs the report. Without Pele, or with a mapping that fails, the command
 // writes report.md, chart.mmd and tlc.out as before, neither page file, one line on stderr, and its usual exit.
 describe("a page that cannot be built leaves the report as it was", () => {
-  test("Pele's first install has no network", async () => {
-    const tmp = mkdtempSync(join(tmpdir(), "statechart-nopele-"));
-    try {
-      const dir = join(corpus, "Login");
-      const { EVERYSTATE_BINARY: _binary, ...env } = checkerEnv();
-      const r = await runCaught([join(dir, "Login.tla"), "--view", join(dir, "view.mjs"), "--out", join(tmp, "out")], {
-        ...env,
-        STATECHART_CACHE: join(tmp, "cache"),
-        // An npm with no network, ahead of the real one on PATH; the checker does not run npm.
-        PATH: `${offline(tmp)}:${env.PATH}`,
-      });
-      expect({ status: r.status, stderr: r.stderr }).toMatchObject({ status: 0 });
-      expect(r.stderr.trim().split("\n")).toHaveLength(1);
-      expect(r.stderr).toMatch(/^No chart\.html or chart\.json: npm install pele@1\.9\.0 failed.*Connect to the network/);
-      expect(readdirSync(join(tmp, "out")).sort()).toEqual(["chart.mmd", "report.md", "tlc.out"]);
-      expect(readFileSync(join(tmp, "out", "report.md"), "utf8")).toBe(readFileSync(join(dir, "report.md"), "utf8"));
-      expect(readFileSync(join(tmp, "out", "chart.mmd"), "utf8")).toBe(readFileSync(join(dir, "chart.mmd"), "utf8"));
-    } finally {
-      rmSync(tmp, { recursive: true, force: true });
-    }
-  }, 120_000);
+  // Owner decision 2026-12-07: Pele comes from STATECHART_PELE (Nix), and a check downloads nothing. With it unset,
+  // an empty folder or another version, the run writes no page, keeps the exit it has with a page, and never runs npm.
+  const nixPele = peleFolder();
+  const badPele = (tmp: string) => {
+    const empty = join(tmp, "empty-pele");
+    mkdirSync(empty, { recursive: true });
+    const wrong = join(tmp, "wrong-pele");
+    mkdirSync(join(wrong, "dist"), { recursive: true });
+    writeFileSync(join(wrong, "package.json"), JSON.stringify({ name: "pele", version: "1.8.0" }));
+    writeFileSync(join(wrong, "dist", "pele.js"), readFileSync(join(nixPele, "dist", "pele.js")));
+    return [["unset", undefined], ["an empty folder", empty], ["version 1.8.0", wrong]] as const;
+  };
+  for (const name of ["Login", "LoginParallel"])
+    test(`${name}: a page with STATECHART_PELE, none without a usable one, the same exit, and npm never runs`, async () => {
+      const tmp = mkdtempSync(join(tmpdir(), "statechart-pele-"));
+      try {
+        const dir = join(corpus, name);
+        const { EVERYSTATE_BINARY: _binary, STATECHART_PELE: _pele, ...env } = checkerEnv();
+        const stub = recordingNpm(tmp);
+        const go = (out: string, pele: string | undefined) =>
+          runCaught([join(dir, `${name}.tla`), "--view", join(dir, "view.mjs"), "--out", join(tmp, out)], {
+            ...env, ...(pele === undefined ? {} : { STATECHART_PELE: pele }), XDG_CACHE_HOME: join(tmp, "cache"), PATH: `${stub.bin}:${env.PATH}`,
+          });
+        const withPage = await go("page", nixPele);
+        expect(withPage.stderr).toBe("");
+        expect(readdirSync(join(tmp, "page")).sort()).toEqual(["chart.html", "chart.json", "chart.mmd", "report.md", "tlc.out"]);
+        expect(withPage.status).toBe(name === "Login" ? 0 : 1);
+        for (const [what, pele] of badPele(tmp)) {
+          const out = `no-page-${what.replace(/\W+/g, "-")}`;
+          const r = await go(out, pele);
+          expect({ what, status: r.status }).toEqual({ what, status: withPage.status });
+          expect(r.stderr.trim().split("\n"), what).toHaveLength(1);
+          expect(r.stderr, what).toMatch(/^No chart\.html or chart\.json: .*STATECHART_PELE.*1\.9\.0/);
+          expect(r.stderr, what).not.toMatch(/network|npm install/i);
+          expect(readdirSync(join(tmp, out)).sort(), what).toEqual(["chart.mmd", "report.md", "tlc.out"]);
+          expect(readFileSync(join(tmp, out, "report.md"), "utf8"), what).toBe(readFileSync(join(tmp, "page", "report.md"), "utf8"));
+        }
+        expect(stub.calls()).toBe("");
+        expect(existsSync(join(tmp, "cache"))).toBe(false);
+      } finally {
+        rmSync(tmp, { recursive: true, force: true });
+      }
+    }, 180_000);
 
   // Requirement (N-9): --open after a failed page says there is no page, not that there is no chart.
   test("--open with no Pele says there is no page, and keeps the checker's exit", async () => {
     const tmp = mkdtempSync(join(tmpdir(), "statechart-noopen-"));
     try {
       const dir = join(corpus, "Login");
-      const { EVERYSTATE_BINARY: _binary, ...env } = checkerEnv();
+      const { EVERYSTATE_BINARY: _binary, STATECHART_PELE: _pele, ...env } = checkerEnv();
+      const stub = recordingNpm(tmp);
       const r = await runCaught([join(dir, "Login.tla"), "--view", join(dir, "view.mjs"), "--out", join(tmp, "out"), "--open"], {
         ...env,
-        STATECHART_CACHE: join(tmp, "cache"),
-        PATH: `${offline(tmp)}:${env.PATH}`,
+        PATH: `${stub.bin}:${env.PATH}`,
       });
       expect(r.status).toBe(0);
       const lines = r.stderr.trim().split("\n");
       expect(lines).toHaveLength(2);
       expect(lines[1]).toMatch(/^There is no chart\.html to open: the page could not be built\. Open chart\.mmd instead\.$/);
       expect(readdirSync(join(tmp, "out")).sort()).toEqual(["chart.mmd", "report.md", "tlc.out"]);
+      expect(stub.calls()).toBe("");
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
@@ -453,8 +484,11 @@ describe("no chart, no page", () => {
       writeFileSync(join(tmp, "Big.tla"), "---- MODULE Big ----\nEXTENDS Naturals\nVARIABLE n\nInit == n = 0\nNext == n' = (n + 1) % 600\nSpec == Init /\\ [][Next]_n\nSmall == n < 600\n====\n");
       writeFileSync(join(tmp, "Big.cfg"), "SPECIFICATION Spec\nINVARIANT Small\n");
       const { EVERYSTATE_BINARY: _binary, ...env } = checkerEnv();
-      // An npm with no network: the run must not need Pele at all.
-      const r = await runCaught([join(tmp, "Big.tla"), "--out", join(tmp, "out")], { ...env, STATECHART_CACHE: join(tmp, "cache"), PATH: `${offline(tmp)}:${env.PATH}` });
+      // No Pele and a recording npm: the run must not need Pele at all.
+      const { STATECHART_PELE: _pele, ...noPele } = env;
+      const stub = recordingNpm(tmp);
+      const r = await runCaught([join(tmp, "Big.tla"), "--out", join(tmp, "out")], { ...noPele, PATH: `${stub.bin}:${env.PATH}` });
+      expect(stub.calls()).toBe("");
       expect({ status: r.status, stderr: r.stderr }).toEqual({ status: 0, stderr: "" });
       expect(readFileSync(join(tmp, "out", "report.md"), "utf8")).toMatch(/600/);
       expect(readdirSync(join(tmp, "out")).sort()).toEqual(["report.md", "tlc.out"]);
@@ -524,21 +558,35 @@ describe("a drawing whose mapping is wrong gives no page", () => {
   });
 });
 
-// Requirement: with no npm on PATH, the first run says that npm is missing (it once threw a TypeError).
-describe("Pele's install", () => {
-  test("no npm on PATH names the missing npm", async () => {
-    const tmp = mkdtempSync(join(tmpdir(), "statechart-nonpm-"));
-    const saved = { PATH: process.env.PATH, STATECHART_CACHE: process.env.STATECHART_CACHE };
+// Owner decision 2026-12-07: loadPele reads only STATECHART_PELE; each refusal names the variable and the version.
+describe("loading Pele", () => {
+  const withEnv = async (value: string | undefined) => {
+    const saved = process.env.STATECHART_PELE;
     try {
-      process.env.PATH = join(tmp, "empty");
-      process.env.STATECHART_CACHE = join(tmp, "cache");
-      const error = await loadPele().then(() => undefined, (e: unknown) => e);
-      expect(error).toBeInstanceOf(Error);
-      expect(error).not.toBeInstanceOf(TypeError);
-      expect((error as Error).message).toMatch(/^npm install pele@1\.9\.0 failed: npm is not on PATH/);
+      if (value === undefined) delete process.env.STATECHART_PELE;
+      else process.env.STATECHART_PELE = value;
+      return await loadPele().then(() => undefined, (e: unknown) => e);
     } finally {
-      for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k];
-      else process.env[k] = v;
+      if (saved === undefined) delete process.env.STATECHART_PELE;
+      else process.env.STATECHART_PELE = saved;
+    }
+  };
+  test("the Nix folder loads", async () => {
+    expect(await withEnv(peleFolder())).toBeUndefined();
+  });
+  test("unset, a folder without dist/pele.js, or another version is an Error that names STATECHART_PELE and 1.9.0", async () => {
+    const tmp = mkdtempSync(join(tmpdir(), "statechart-loadpele-"));
+    try {
+      mkdirSync(join(tmp, "wrong", "dist"), { recursive: true });
+      writeFileSync(join(tmp, "wrong", "package.json"), JSON.stringify({ name: "pele", version: "1.10.0" }));
+      writeFileSync(join(tmp, "wrong", "dist", "pele.js"), "export const parse = 1;\n");
+      for (const value of [undefined, "", join(tmp, "missing"), tmp, join(tmp, "wrong")]) {
+        const error = await withEnv(value);
+        expect(error, String(value)).toBeInstanceOf(Error);
+        expect((error as Error).message, String(value)).toMatch(/STATECHART_PELE/);
+        expect((error as Error).message, String(value)).toMatch(/1\.9\.0/);
+      }
+    } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
   });

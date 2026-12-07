@@ -594,7 +594,7 @@ export async function writePage(
   try {
     pele = await load();
   } catch (error) {
-    const line = `No chart.html or chart.json: ${firstLine(error)}. Connect to the network and run the command again; report.md and chart.mmd are written.`;
+    const line = `No chart.html or chart.json: ${firstLine(error)}. Show the user chart.mmd instead; report.md and chart.mmd are written.`;
     console.error(line);
     return line;
   }
