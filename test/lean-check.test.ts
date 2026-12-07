@@ -1,12 +1,17 @@
+// The unit and stand-in tests of lean-check, taken from edxeth/formal-verification-suite at the pin
+// (test/lean-check/unit.test.ts, vendored), with paths moved to this repository. They test the shipped
+// skills/lean-check/scripts, which come from the suite with this repository's transforms.
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import fc from "fast-check";
+import { generated, printed } from "../vendor/formal-verification-suite/test/lean-check/fixtures/exact-json/input.mjs";
+import { deep, quadratic, surrogates } from "../vendor/formal-verification-suite/test/lean-check/fixtures/exact-json/cases.mjs";
 import {
-  approvalOf, checkManifest, checkSource, checkSources, compareOutputs, duplicateShortNames, exitCode, generateRunner, hashLines, isLeanName, isLeanVersion, jsonEqual, leanExe,
-  moduleOfPath, type Outcome, outputLines, pathOfModule, sha256, statementHash,
+  approvalOf, checkManifest, checkSource, checkSources, compareOutputs, duplicateShortNames, exitCode, generateRunner, hashLines, isLeanName, isLeanVersion, jsonEqual, leanExe, parseJson,
+  moduleOfPath, type Outcome, outputLines, pathOfModule, sha256, statementHash, SUPPORTED_LEAN, supportedToolchain,
 } from "../skills/lean-check/scripts/core.ts";
 
 const repo = resolve(import.meta.dir, "..");
@@ -76,6 +81,20 @@ describe("statement hash and approval (layout.md)", () => {
     }));
   });
 
+  // Fork (Lean 4.36 upgrade, 2026-12-02): Lean renumbers macro-generated names (x._@.M.123._hygCtx._hyg.11) between
+  // versions; an approval survives that, but not a change in which names are the same.
+  test("renumbered macro-generated names keep the hash; merging two of them changes it", () => {
+    const h = (base: string, mod: number, n: number) => `${base}._@.Checks.M.${mod}._hygCtx._hyg.${n}`;
+    const three = fc.uniqueArray(fc.nat(500), { minLength: 3, maxLength: 3 });
+    fc.assert(fc.property(three, three, fc.nat(99999999), fc.nat(99999999), (a, b, m, k) => {
+      const stmt = (n: number[], mod: number) =>
+        `fun (${h("x", mod, n[0])} : Char) => f ${h("x", mod, n[0])} (${h("head", mod, n[1])} :: ${h("head", mod, n[2])})`;
+      expect(statementHash("s.", stmt(a, m))).toBe(statementHash("s.", stmt(b, k)));
+      const merged = `fun (${h("x", m, a[0])} : Char) => f ${h("x", m, a[0])} (${h("head", m, a[1])} :: ${h("head", m, a[1])})`;
+      expect(statementHash("s.", merged)).not.toBe(statementHash("s.", stmt(a, m)));
+    }));
+  });
+
   test("approval is approved for the recorded hash, changed for another, awaiting for none", () => {
     fc.assert(fc.property(text, text, (sentence, explicit) => {
       const rec = (hash: string) => ({ "N.t": undefined, t: { hash, by: "Owner", date: "2026-12-01" } });
@@ -98,10 +117,19 @@ describe("outputLines", () => {
 });
 
 describe("isLeanVersion and leanExe", () => {
-  test("accepts exactly 4.36.0", () => {
-    expect(isLeanVersion("Lean (version 4.36.0, arm64-apple-darwin, commit abc)")).toBe(true);
-    expect(isLeanVersion("Lake version 5.0.0-src (Lean version 4.36.0)")).toBe(true);
-    for (const v of ["4.36.00", "4.36.01", "4.36.0-rc1", "4.36.0.2", "4.35.0", "4.34.1", "14.36.0"]) expect(isLeanVersion(`Lean (version ${v}, x)`), v).toBe(false);
+  test("accepts exactly the version asked for", () => {
+    expect(isLeanVersion("Lean (version 4.34.1, arm64-apple-darwin, commit abc)", "4.34.1")).toBe(true);
+    expect(isLeanVersion("Lake version 5.0.0-src (Lean version 4.34.1)", "4.34.1")).toBe(true);
+    expect(isLeanVersion("Lake version 5.0.0-src+611c117 (Lean version 4.36.0)", "4.36.0")).toBe(true);
+    for (const v of ["4.34.10", "4.34.11", "4.34.1-rc1", "4.34.1.2", "4.34.0", "14.34.1", "4.36.0", "4x34x1"]) expect(isLeanVersion(`Lean (version ${v}, x)`, "4.34.1"), v).toBe(false);
+    expect(isLeanVersion("Lean (version 4.34.1, x)", "4.36.0")).toBe(false);
+  });
+  // Version selection: the project's lean-toolchain names the version, when lean-check supports it.
+  test("reads a supported version from a lean-toolchain file and refuses any other", () => {
+    for (const v of SUPPORTED_LEAN)
+      for (const text of [`leanprover/lean4:v${v}\n`, `v${v}`, `\n  ${v}\r\n`]) expect(supportedToolchain(text, "t"), text).toBe(v);
+    for (const text of ["leanprover/lean4:v4.35.0\n", "leanprover/lean4:stable", "leanprover/lean4:v4.36.0-rc1", "leanprover/lean4:nightly-2026-11-01", "4.36", "4.36.00", "", "other/lean4:v4.36.0"])
+      expect(() => supportedToolchain(text, "lean-check/lean/lean-toolchain"), text).toThrow(/lean-check\/lean\/lean-toolchain names .*v4\.36\.0/);
   });
   test("reads the root and exe name of the named [[lean_exe]]", () => {
     const toml = 'name = "x"\n[[lean_lib]]\nname = "L"\n[[lean_exe]]\nname = "a"\nroot = "A.Main"\n[[lean_exe]]\nname = "b"\nroot = "B.Main"\nexeName = "bee"\n';
@@ -113,6 +141,8 @@ describe("isLeanVersion and leanExe", () => {
 });
 
 describe("compareOutputs (JSON lines)", () => {
+  const one = (real: string, model: string) => compareOutputs(["0"], [real], [model], "real", "model").length;
+  const fixtures = join(repo, "vendor/formal-verification-suite/test/lean-check/fixtures/exact-json");
   const shuffleKeys = (v: unknown): unknown =>
     Array.isArray(v) ? v.map(shuffleKeys) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).reverse().map(([k, x]) => [k, shuffleKeys(x)])) : v;
 
@@ -136,22 +166,6 @@ describe("compareOutputs (JSON lines)", () => {
     }));
   });
 
-  test("numbers compare exactly: integers past 2^53 that differ by one are a difference, equal values in other spellings are not", () => {
-    fc.assert(fc.property(fc.bigInt({ min: 2n ** 53n, max: 10n ** 70n }), fc.boolean(), (n, negative) => {
-      const v = negative ? -n : n;
-      const line = (x: bigint) => `{"outcome":"ok","units":${x},"list":[${x},1]}`;
-      const shuffled = (x: bigint) => `{"list":[${x},1],"units":${x},"outcome":"ok"}`;
-      expect(compareOutputs(["0"], [line(v)], [shuffled(v)], "real", "model")).toEqual([]);
-      expect(compareOutputs(["0"], [line(v)], [line(v + 1n)], "real", "model").map((d) => d.index)).toEqual([0]);
-      expect(compareOutputs(["0"], [`[${v},1]`], [`[1,${v}]`], "real", "model").map((d) => d.index)).toEqual([0]);
-    }));
-    const add = '{"outcome":"ok","units":500000000000000000000000000000000000000000000000000000000000}';
-    const oneMore = '{"outcome":"ok","units":500000000000000000000000000000000000000000000000000000000001}';
-    expect(compareOutputs(["0"], [add], [oneMore], "real", "model").map((d) => d.index)).toEqual([0]);
-    for (const [a, b] of [["100", "1e2"], ["1.50", "1.5"], ["0", "-0"], ["-0.0", "0"], ["2.5E1", "25"], ["1e-2", "0.01"]]) expect(compareOutputs(["0"], [a], [b], "real", "model"), a + " " + b).toEqual([]);
-    for (const [a, b] of [["0.1", "0.10000000000000001"], ["1e-2", "0.1"], ["9007199254740993", "9007199254740992"]]) expect(compareOutputs(["0"], [a], [b], "real", "model"), a + " " + b).toHaveLength(1);
-  });
-
   test("a different number of lines or a non-JSON line is a setup error naming the command", () => {
     fc.assert(fc.property(fc.array(fc.integer(), { minLength: 1, maxLength: 8 }), (vals) => {
       const lines = vals.map(String);
@@ -165,10 +179,178 @@ describe("compareOutputs (JSON lines)", () => {
   const canonical = (v: unknown): string =>
     JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
   test("jsonEqual agrees with comparing key-sorted JSON text", () => {
+    const parse = (v: unknown) => parseJson(JSON.stringify(v));
     fc.assert(fc.property(fc.jsonValue(), fc.jsonValue(), (a, b) => {
-      expect(jsonEqual(a, b)).toBe(canonical(a) === canonical(b));
-      expect(jsonEqual(a, shuffleKeys(a))).toBe(true);
-      expect(jsonEqual(a, [a])).toBe(false);
+      expect(jsonEqual(parse(a), parse(b))).toBe(canonical(a) === canonical(b));
+      expect(jsonEqual(parse(a), parse(shuffleKeys(a)))).toBe(true);
+      expect(jsonEqual(parse(a), parse([a]))).toBe(false);
+    }));
+  });
+
+  // F15: parseJson reads what JSON.parse reads, with every string (value or key) tagged "s" and every number replaced by
+  // "n" and its exact decimal text; code units include lone surrogates.
+  const codeUnit = fc.integer({ min: 0, max: 0xffff }).map((c) => String.fromCharCode(c));
+  const decode = (v: unknown): unknown =>
+    typeof v === "string" ? (v[0] === "s" ? v.slice(1) : v[0] === "n" ? Number(v.slice(1)) : expect.unreachable(v))
+    : Array.isArray(v) ? v.map(decode) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [decode(k), decode(x)])) : v;
+  test("parseJson gives JSON.parse's value, strings and keys of any code units, numbers exact", () => {
+    fc.assert(fc.property(fc.jsonValue({ stringUnit: fc.oneof(codeUnit, fc.constantFrom("\ud800", "\udfff", "\ufffd", '"', "\\")) }), fc.boolean(), (v, spaced) => {
+      const text = spaced ? JSON.stringify(v, null, "\t \r\n").replace(/\t \r\n/g, " \t\r\n") : JSON.stringify(v);
+      expect(decode(parseJson(text))).toEqual(JSON.parse(text));
+    }));
+  });
+  test("F15 review F4: two strings or keys are equal exactly when their code units are", () => {
+    const str = fc.string({ unit: fc.oneof(codeUnit, fc.constantFrom("\ud800", "\udc00", "\ufffd")), maxLength: 4 });
+    fc.assert(fc.property(str, str, fc.boolean(), (x, y, key) => {
+      const enc = (s: string) => (key ? `{${JSON.stringify(s)}:0}` : JSON.stringify(s));
+      expect(one(enc(x), enc(y))).toBe(x === y ? 0 : 1);
+    }));
+    for (const [real, model, diffs] of surrogates) expect(one(real, model), `${real} ${model}`).toBe(diffs);
+  });
+  test("F15 review F3: valid nesting 100000 deep is compared like JSON.parse reads it, without a stack overflow", () => {
+    for (const [real, model, diffs] of deep(100_000)) expect(one(real, model)).toBe(diffs);
+  });
+  test("F15 review F2: long digit runs in a mantissa and before a carry or borrow of the exponent stay linear", () => {
+    const t = performance.now();
+    for (const [real, model, diffs] of quadratic(1_000_000)) expect(one(real, model)).toBe(diffs);
+    expect(performance.now() - t).toBeLessThan(3000);
+    // The same shapes, short, across the 15-digit split of the exponent.
+    for (const n of [0, 1, 14, 15, 16, 40]) for (const [real, model, diffs] of quadratic(n)) expect(one(real, model), `${real} ${model}`).toBe(diffs);
+  });
+  // F15 review F1: compare reads the printed text only. JSON.stringify of a number past 2^53 prints the shortest decimal
+  // that rounds to the double, so the integer the source computed is gone before compare runs; BigInt(result) keeps it.
+  test("F15 review F1: a runner's JSON.stringify of an unsafe integer hides the value; an exact encoding shows it", () => {
+    const run = (mode: string) => {
+      const r = spawnSync("node", [join(fixtures, "real.mjs"), mode], { input: "0\n", encoding: "utf8" });
+      expect(r.status, r.stderr).toBe(0);
+      return outputLines(r.stdout);
+    };
+    const stringified = run("stringify");
+    const exact = run("exact");
+    expect(stringified).toEqual(["1000000000000000100"]);
+    expect(exact).toEqual(["1000000000000000128"]);
+    // The double holds ...128: a model of the exact result differs from the stringified text, the lost value passes.
+    expect(compareOutputs(["0"], stringified, ["1000000000000000128"], "real", "model")).toHaveLength(1);
+    expect(compareOutputs(["0"], stringified, ["1000000000000000100"], "real", "model")).toHaveLength(0);
+    expect(compareOutputs(["0"], exact, ["1000000000000000128"], "real", "model")).toHaveLength(0);
+    expect(compareOutputs(["0"], exact, ["1000000000000000100"], "real", "model")).toHaveLength(1);
+  });
+
+  test("a lossy input adapter can hide a wrong model despite exact output comparison", () => {
+    const wrongModel = (BigInt(generated) - 1n).toString();
+    for (const result of printed) {
+      expect(result).toBe("9007199254740992");
+      expect(one(result, wrongModel)).toBe(0);
+      expect(one(generated, wrongModel)).toBe(1);
+    }
+  });
+
+  // F15: numbers compare as exact decimal values, not as the doubles JSON.parse rounds them to.
+  test("F15: adjacent integers beyond 2^53 differ, also inside objects and arrays", () => {
+    expect(one("9007199254740993", "9007199254740992")).toBe(1);
+    expect(one("-9007199254740993", "-9007199254740992")).toBe(1);
+    expect(one('{"a":[12345678901234567890]}', '{"a":[12345678901234567891]}')).toBe(1);
+    expect(one('{"a":[12345678901234567890]}', '{"a":[12345678901234567890]}')).toBe(0);
+  });
+  test("F15: numbers that round to the same double, to 0 or to Infinity differ", () => {
+    expect(one("0.1", "0.10000000000000000001")).toBe(1);
+    expect(one("1e-400", "0")).toBe(1);
+    expect(one("1e400", "2e400")).toBe(1);
+    expect(one("1e400", "1e+400")).toBe(0);
+  });
+  test("F15: the same value in another notation is no difference; -0 equals 0", () => {
+    for (const [a, b] of [["100", "1e2"], ["100", "1.00E+2"], ["1.5", "15e-1"], ["0", "-0"], ["0", "0.000e7"], ["-0.0", "0e-9"], ["12", "0.12e002"], ["7", "7.000"]])
+      expect(one(a, b), `${a} ${b}`).toBe(0);
+  });
+  test("F15: a string never equals a number", () => {
+    expect(one('"1"', "1")).toBe(1);
+    expect(one('["9007199254740993"]', "[9007199254740993]")).toBe(1);
+    // A string that looks like the tagged form of a number stays a string.
+    expect(one('"n1e0"', "1")).toBe(1);
+    expect(one('"n0"', "0")).toBe(1);
+    expect(one('{"k":"n0"}', '{"k":0}')).toBe(1);
+  });
+  test("F15: object keys keep JSON.parse's meaning: order ignored, last duplicate wins, __proto__ is a plain key", () => {
+    expect(one('{"a":1,"b":2}', '{"b":2,"a":1}')).toBe(0);
+    expect(one('{"a":1,"a":2}', '{"a":2}')).toBe(0);
+    expect(one('{"a":1,"a":2}', '{"a":1}')).toBe(1);
+    expect(one('{"__proto__":1}', '{"__proto__":2}')).toBe(1);
+    expect(one('{"__proto__":1}', "{}")).toBe(1);
+    expect(one('{"a":1}', '{"a":1,"b":2}')).toBe(1);
+    expect(one("[1,2]", "[2,1]")).toBe(1);
+  });
+  test("F15: an exponent of a million digits is compared without building the number", () => {
+    const big = "1".repeat(1_000_000);
+    const t = performance.now();
+    expect(one(`1e${big}`, `10e${big.slice(0, -1)}0`)).toBe(0);
+    expect(one(`1e${big}`, `1e${big.slice(0, -1)}2`)).toBe(1);
+    expect(one(`1e-${big}`, `0.1e-${big.slice(0, -1)}0`)).toBe(0);
+    expect(one(`1e${big}`, `1e-${big}`)).toBe(1);
+    expect(performance.now() - t).toBeLessThan(2000);
+  });
+  test("F15: exponents just across a power of ten compare by value (carry and borrow in the exponent text)", () => {
+    for (const nines of [15, 16, 30, 100]) {
+      const n9 = "9".repeat(nines);
+      const p10 = `1${"0".repeat(nines)}`;
+      for (const [a, b] of [[`10e${n9}`, `1e${p10}`], [`1e${n9}`, `0.1e${p10}`], [`1e-${p10}`, `0.1e-${n9}`], [`10e-${p10}`, `1e-${n9}`], [`10e1${n9}`, `1e2${p10.slice(1)}`], [`10e-2${p10.slice(1)}`, `1e-1${n9}`]]) {
+        expect(one(a, b), `${a} ${b}`).toBe(0);
+        expect(one(a, `-${b}`), `${a} -${b}`).toBe(1);
+      }
+      expect(one(`1e${n9}`, `1e${p10}`)).toBe(1);
+    }
+  });
+  test("F15: malformed numbers and trailing text are a setup error", () => {
+    for (const bad of ["01", "1.", ".5", "+1", "1e", "1e+", "-", "NaN", "Infinity", "0x10", "1 2", "[1,]", '{"a":1,}', "1_000"])
+      expect(() => compareOutputs(["0"], ["1"], [bad], "real", "model"), bad).toThrow(/model: line 1 is not JSON/);
+  });
+
+  // A number as an integer m times 10^k, written in random equivalent notations.
+  type Scaled = { m: bigint; k: bigint };
+  const notation = (m: bigint, k: bigint, shift: number, lead: number, upper: boolean, plus: boolean): string => {
+    const neg = m < 0n;
+    const digits = (neg ? -m : m).toString();
+    // Move the decimal point shift places left and add shift to the exponent: the same value.
+    const padded = digits.padStart(shift + 1, "0");
+    const int = padded.slice(0, padded.length - shift);
+    const frac = padded.slice(padded.length - shift);
+    const e = k + BigInt(shift);
+    const abs = e < 0n ? -e : e;
+    const exp = e === 0n && !plus && lead === 0 ? "" : `${upper ? "E" : "e"}${e < 0n ? "-" : plus ? "+" : ""}${"0".repeat(lead)}${abs}`;
+    return `${neg ? "-" : ""}${int}${frac ? `.${frac}` : ""}${exp}`;
+  };
+  // Exponents near +-10^n (n 13 to 40) reach the carries and borrows of long exponent text; small ones the plain cases.
+  const exponent = fc.oneof(
+    fc.integer({ min: -30, max: 30 }).map(BigInt),
+    fc.tuple(fc.integer({ min: 13, max: 40 }), fc.integer({ min: -60, max: 60 }), fc.boolean()).map(([n, off, neg]) => (neg ? -1n : 1n) * (10n ** BigInt(n) + BigInt(off))),
+  );
+  const scaled = fc.record({
+    m: fc.oneof(fc.bigInt({ min: -(10n ** 30n), max: 10n ** 30n }), fc.bigInt({ min: -1000n, max: 1000n }), fc.constantFrom(2n ** 53n, 2n ** 53n + 1n, -(2n ** 53n) - 1n, 0n)),
+    k: exponent,
+  });
+  const written = (v: Scaled) =>
+    fc.tuple(fc.nat(40), fc.nat(3), fc.boolean(), fc.boolean()).map(([shift, lead, upper, plus]) => notation(v.m, v.k, shift, lead, upper, plus));
+  // Independent oracle: m1 * 10^k1 and m2 * 10^k2 compared as BigInt integers scaled to the smaller exponent; with
+  // |m| <= 10^30 two nonzero values whose exponents differ by more than 40 are never equal.
+  const sameValue = (a: Scaled, b: Scaled) => {
+    if (a.m === 0n || b.m === 0n) return a.m === b.m;
+    const d = a.k - b.k;
+    if (d > 40n || d < -40n) return false;
+    return d >= 0n ? a.m * 10n ** d === b.m : a.m === b.m * 10n ** -d;
+  };
+  test("F15: two written numbers are no difference exactly when their exact values are equal", () => {
+    const pair = fc.oneof(
+      fc.tuple(scaled, scaled),
+      scaled.map((a) => [a, a] as const),
+      scaled.map((a) => [a, { m: a.m * 10n, k: a.k - 1n }] as const),
+      scaled.map((a) => [a, { m: a.m * 1000n, k: a.k - 3n }] as const),
+      scaled.map((a) => [a, { m: a.m + 1n, k: a.k }] as const),
+      scaled.map((a) => [a, { m: a.m, k: a.k + 1n }] as const),
+      scaled.map((a) => [a, { m: -a.m, k: a.k }] as const),
+    );
+    fc.assert(fc.property(pair.chain(([a, b]) => fc.tuple(fc.constant(a), fc.constant(b), written(a), written(b), fc.boolean())), ([a, b, wa, wb, wrap]) => {
+      const [ra, rb] = wrap ? [`{"x":[${wa}]}`, `{"x":[${wb}]}`] : [wa, wb];
+      expect(() => JSON.parse(ra)).not.toThrow();
+      expect(one(ra, rb)).toBe(sameValue(a, b) ? 0 : 1);
     }));
   });
 });
@@ -209,6 +391,10 @@ describe("checkManifest", () => {
       [(m) => (m.targets.t.real = ["x", 3]), /bad targets.t.real/],
       [(m) => (m.targets.t.source.to = 0), /bad targets.t.source/],
       [(m) => (m.targets.t.source.sha256 = "abc"), /bad targets.t.source.sha256/],
+      // Copied ranges (trial 2, problem 3): optional, each a range like source.
+      [(m) => (m.targets.t.source.also = {}), /bad targets.t.source.also/],
+      [(m) => (m.targets.t.source.also = [{ file: "b.ts", from: 3, to: 2 }]), /bad targets.t.source.also\[0\]/],
+      [(m) => (m.targets.t.source.also = [{ file: "b.ts", from: 1, to: 2, sha256: "x" }]), /bad targets.t.source.also\[0\].sha256/],
       [(m) => (m.targets.t.spec = "S.txt"), /bad targets.t.spec/],
       // A spec path whose module is not a plain dotted name (fourth review: «» quoting) names another file than lake compiles.
       [(m) => (m.targets.t.spec = "lean-check/lean/N/«S».lean"), /bad targets.t.spec/],
@@ -359,41 +545,70 @@ describe("lakefile.toml (leanExe and the keys lean-check reads)", () => {
 // in the shape Inspect.lean prints for a real claim with a derived, matching companion (no `True` companions).
 
 const claimFacts = () => ({
-  format: "lean-check-inspect", version: 3, wrongFunctions: ["N.Wrong.triple"], wrongMissing: [] as string[],
+  format: "lean-check-inspect", version: 4, wrongFunctions: ["N.Wrong.triple"], wrongMissing: [] as string[],
   unsafe: [] as { name: string; kind: string }[], initializers: [] as string[], axioms: [] as { name: string; axioms: string[] }[], json: [] as string[],
   theorems: [
-    { name: "N.f_doubles", line: 2, doc: "f doubles.", claim: true, mentionsModel: true,
+    { name: "N.f_doubles", line: 1, endLine: 2, key: "k1", doc: "f doubles.", claim: true, mentionsModel: true,
       statement: "∀ (x : Int), 0 ≤ x → N.f x = x + x",
       explicit: "∀ (x : Int), @LE.le Int Int.instLEInt 0 x → @Eq Int (N.f x) (@HAdd.hAdd Int Int Int (@instHAdd Int Int.instAdd) x x)",
       witness: { needed: true, name: "N.f_doubles_witness", expected: "∃ x, 0 ≤ x", present: true, matches: true },
       rejects: { name: "N.f_doubles_rejects", expected: "¬∀ (x : Int), 0 ≤ x → N.Wrong.triple x = x + x", present: true, matches: true, wrong: ["N.Wrong.triple"] } },
-    { name: "N.f_doubles_witness", line: 5, doc: null, claim: false, statement: "∃ x, 0 ≤ x", explicit: "Exists fun x => 0 ≤ x" },
-    { name: "N.f_doubles_rejects", line: 7, doc: null, claim: false, statement: "¬∀ (x : Int), 0 ≤ x → N.Wrong.triple x = x + x", explicit: "Not ..." },
+    { name: "N.f_doubles_witness", line: 5, endLine: 6, key: "k2", doc: null, claim: false, statement: "∃ x, 0 ≤ x", explicit: "Exists fun x => 0 ≤ x" },
+    { name: "N.f_doubles_rejects", line: 7, endLine: 8, key: "k3", doc: null, claim: false, statement: "¬∀ (x : Int), 0 ≤ x → N.Wrong.triple x = x + x", explicit: "Not ..." },
   ],
 });
 type FactsJson = ReturnType<typeof claimFacts>;
 
 type Run = { code: number; out: string };
-type Project = { dir: string; run: (...args: string[]) => Run; write: (p: string, s: string, mode?: number) => void; facts: (f: (x: FactsJson) => void) => void };
+type Project = {
+  dir: string; base: string; run: (...args: string[]) => Run; write: (p: string, s: string, mode?: number) => void; facts: (f: (x: FactsJson) => void) => void;
+  /** How many theorems the stand-in statechart audited, and how many times it ran. */
+  runs: () => number; calls: () => number;
+};
 function project(): Project {
   const base = temp();
   // The tool finds statechart beside its own folder: copy it and put a stand-in statechart next to it.
   cpSync(scripts, join(base, "skills/lean-check/scripts"), { recursive: true });
   const write = (p: string, s: string, mode = 0o644) => { mkdirSync(join(p, ".."), { recursive: true }); writeFileSync(p, s); chmodSync(p, mode); };
-  // Stand-in statechart: exit 1 when the spec holds sorry, else 0; writes the three files the owner reads.
+  // Stand-in statechart (its Lean mode, FILE THEOREM... --out DIR): a theorem is a finding when the spec holds sorry,
+  // else clean; with one theorem the three files the owner reads go into DIR, with several into a folder each, named by
+  // position, beside verdicts.json. Each audited theorem adds a line to base/statechart-runs and each run one to
+  // base/statechart-calls (outside statechart's scripts, which are part of the audit key); base/statechart-error makes it
+  // fail with exit 2 (an error, then its usage text, as statechart prints), and base/statechart-touch makes it edit
+  // N/Other.lean, a module beside the spec, while it runs.
   write(join(base, "skills/statechart/scripts/statechart"), `#!/bin/sh
-out=$4
-printf 'flowchart TD\\n' > "$out/lemmas.mmd"; printf 'flowchart TD\\n' > "$out/proof.mmd"
-if grep -q sorry "$1"; then printf '# %s\\n\\nUnproven gap (sorry).\\n' "$2" > "$out/report.md"; exit 1; fi
-printf '# %s\\n\\nClean.\\n' "$2" > "$out/report.md"
+base=$(dirname "$0")/../../..
+spec=$1; shift; ths=; while [ "$1" != --out ]; do ths="$ths $1"; shift; done; out=$2
+echo call >> "$base/statechart-calls"
+if [ -f "$base/statechart-error" ]; then printf 'boom\\n\\nUsage: statechart ...\\n' >&2; for i in 1 2 3 4 5 6 7 8 9 10 11; do echo "  usage line $i" >&2; done; exit 2; fi
+if [ -f "$base/statechart-touch" ]; then echo "-- edited during the audit" >> "$(dirname "$spec")/Other.lean"; fi
+n=$(echo $ths | wc -w); code=0; exits=; i=0
+for th in $ths; do
+  echo "$th" >> "$base/statechart-runs"
+  d=$out; [ "$n" -eq 1 ] || d=$out/$i; i=$((i + 1)); mkdir -p "$d"
+  printf 'flowchart TD\\n' > "$d/lemmas.mmd"; printf 'flowchart TD\\n' > "$d/proof.mmd"
+  if grep -q sorry "$spec"; then printf '# %s\\n\\nUnproven gap (sorry).\\n' "$th" > "$d/report.md"; e=1; code=1
+  else printf '# %s\\n\\nClean.\\n' "$th" > "$d/report.md"; e=0; fi
+  exits="$exits\\"$th\\": $e, "
+done
+[ "$n" -eq 1 ] || printf '{%s"": 0}\\n' "$exits" > "$out/verdicts.json"
+exit $code
 `, 0o755);
   const bin = join(base, "bin");
-  write(join(bin, "lean"), "#!/bin/sh\necho 'Lean (version 4.36.0, stand-in)'\n", 0o755);
+  // Like elan, the stand-ins are the version that lean-toolchain in the working folder names, and the default 4.30.0
+  // (no version lean-check runs) elsewhere. ./lean-version, when present, stands for another build (another toolchain).
+  const tcVersion = "v=$(sed -n 's/^leanprover\\/lean4:v//p' lean-toolchain 2>/dev/null); v=${v:-4.30.0}";
+  write(join(bin, "lean"), `#!/bin/sh\n${tcVersion}\ncat "$(dirname "$0")/lean-version" 2>/dev/null || echo "Lean (version $v, stand-in)"\n`, 0o755);
   write(join(bin, "lake"), [
     "#!/bin/sh",
+    tcVersion,
     "case \"$1\" in",
-    "  --version) echo 'Lake version 5.0.0 (Lean version 4.36.0)' ;;",
-    "  build) if [ -f BUILD_FAIL ]; then echo 'error: Spec.lean:3:2: type mismatch'; exit 1; fi ;;",
+    "  --version) echo \"Lake version 5.0.0 (Lean version $v)\" ;;",
+    // A build writes the spec module's Lake trace, whose depHash stands for the spec and its imports (here: N/S.lean).
+    "  build) if [ -f BUILD_FAIL ]; then echo 'error: Spec.lean:3:2: type mismatch'; exit 1; fi",
+    "         mkdir -p .lake/build/lib/lean/N; printf '{\"depHash\": \"%s\"}' \"$(cksum < N/S.lean | cut -d' ' -f1)\" > .lake/build/lib/lean/N/S.trace ;;",
+    // lake query MOD:olean prints where Lake keeps the module's .olean (the trace lies beside it).
+    "  query) m=${2%:olean}; echo \"$PWD/.lake/build/lib/lean/$(echo \"$m\" | tr . /).olean\" ;;",
     "  env) cat inspect.json ;;",
     // lake exe RUNNER [WRONG]: the model (factor in ./factor, default 2) or a wrong version's Lean function (./factor-WRONG).
     "  exe) shift; shift; if [ -f MODEL_BAD ]; then cat >/dev/null; for i in 1 2 3 4 5 6 7; do echo '{nope'; done; exit 0; fi",
@@ -406,6 +621,7 @@ printf '# %s\\n\\nClean.\\n' "$2" > "$out/report.md"
   // Runner: node runner.mjs FACTOR reads {x} lines and prints {y: x*FACTOR}.
   w("runner.mjs", "import { readFileSync } from 'node:fs';\nconst k = Number(process.argv[2]);\nfor (const l of readFileSync(0, 'utf8').split('\\n')) if (l) console.log(JSON.stringify({ y: JSON.parse(l).x * k }));\n");
   w("lean-check/lean/lakefile.toml", 'name = "x"\n\n[[lean_exe]]\nname = "f-model"\nroot = "N.Main"\n');
+  w("lean-check/lean/lean-toolchain", "leanprover/lean4:v4.36.0\n");
   // What lake exe runs: the model doubles, like the real code; the Lean wrong version triple triples.
   w("lean-check/lean/factor-triple", "3");
   w("lean-check/lean/N/S.lean", "/-- f doubles. -/\ntheorem f_doubles (x : Int) (h : 0 ≤ x) : f x = x + x := by omega\n");
@@ -416,7 +632,7 @@ printf '# %s\\n\\nClean.\\n' "$2" > "$out/report.md"
     generator: ["node", "gen.mjs"], real: ["node", "runner.mjs", "2"], wrong: { triple: { real: ["node", "runner.mjs", "3"], lean: "N.Wrong.triple" } }, approved: {},
   } } }, null, 2));
   const run = (...args: string[]): Run => {
-    const r = spawnSync(join(base, "skills/lean-check/scripts/lean-check"), args, { cwd: dir, encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+    const r = spawnSync(join(base, "skills/lean-check/scripts/lean-check"), args, { cwd: dir, encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, XDG_CACHE_HOME: join(base, "cache") } });
     return { code: r.status ?? -1, out: r.stdout + r.stderr };
   };
   const facts = (f: (x: FactsJson) => void) => {
@@ -424,7 +640,8 @@ printf '# %s\\n\\nClean.\\n' "$2" > "$out/report.md"
     writeFileSync(join(dir, "lean-check/lean/inspect.json"), JSON.stringify(x));
   };
   if (run("runner", "f").code !== 0) throw new Error("runner f failed");
-  return { dir, run, write: w, facts };
+  const count = (f: string) => (existsSync(join(base, f)) ? readFileSync(join(base, f), "utf8").split("\n").filter(Boolean).length : 0);
+  return { dir, base, run, write: w, facts, runs: () => count("statechart-runs"), calls: () => count("statechart-calls") };
 }
 const editManifest = (dir: string, f: (t: any) => void) => {
   const p = join(dir, "lean-check/manifest.json");
@@ -543,6 +760,150 @@ describe("check (end to end with stand-ins)", () => {
     expect(r.code, label).toBe(1);
   }, 20000);
 
+  // Audit reuse, per theorem (layout.md "Audit verdicts"): a theorem whose key (its own lines and doc, the term closure
+  // Inspect hashes, the spec outside every theorem, the toolchain, statechart and lean-check) is unchanged keeps its
+  // verdict; the others are audited again, together in one statechart run.
+  describe("audit reuse", () => {
+    const audited = () => {
+      const p = ready();
+      expect(p.run("check").code).toBe(0);
+      expect(p.runs()).toBe(3);
+      return p;
+    };
+    const verdicts = (p: Project) => JSON.parse(readFileSync(join(p.dir, "lean-check/audit/f/verdicts.json"), "utf8"));
+
+    test("one statechart run audits every theorem of a target", SPAWNS, () => {
+      const p = audited();
+      expect(p.calls()).toBe(1);
+    });
+
+    test("a second check with nothing changed runs statechart zero times, says so and keeps the owner's files", SPAWNS, () => {
+      const p = audited();
+      const r = p.run("check");
+      expect(p.runs()).toBe(3);
+      expect(r.out).toContain("audit: 3 of 3 verdicts reused");
+      expect(r.out).toContain("check: everything holds");
+      expect(r.code).toBe(0);
+      for (const f of ["lemmas.mmd", "proof.mmd", "report.md"]) expect(existsSync(join(p.dir, "lean-check/audit/f/f_doubles", f))).toBe(true);
+      expect(Object.keys(verdicts(p).theorems)).toEqual(["f_doubles", "f_doubles_witness", "f_doubles_rejects"]);
+    });
+
+    const everything: [string, (p: Project) => void][] = [
+      ["the toolchain changed", (p) => writeFileSync(join(p.base, "bin/lean-version"), "Lean (version 4.36.0, other build)\n")],
+      ["statechart's scripts changed", (p) => writeFileSync(join(p.base, "skills/statechart/scripts/statechart"), `${readFileSync(join(p.base, "skills/statechart/scripts/statechart"), "utf8")}# changed\n`)],
+      ["lean-check's audit code changed", (p) => writeFileSync(join(p.base, "skills/lean-check/scripts/lean-check.ts"), `${readFileSync(join(p.base, "skills/lean-check/scripts/lean-check.ts"), "utf8")}// changed\n`)],
+      ["the spec outside every theorem changed", (p) => p.write("lean-check/lean/N/S.lean", `${readFileSync(join(p.dir, "lean-check/lean/N/S.lean"), "utf8")}${"\n".repeat(8)}set_option pp.all true\n`)],
+    ];
+    test.each(everything)("every theorem is audited again when %s", (_label, change) => {
+      const p = audited();
+      change(p);
+      const r = p.run("check");
+      expect(r.out).not.toContain("verdicts reused");
+      expect(p.runs()).toBe(6);
+      expect(r.code).toBe(0);
+    }, 20000);
+
+    const one: [string, (p: Project) => void][] = [
+      ["its lines changed", (p) => p.write("lean-check/lean/N/S.lean", "/-- f doubles. -/\ntheorem f_doubles (x : Int) (h : 0 ≤ x) : f x = x + x := by simp; omega\n")],
+      ["its sentence changed", (p) => p.facts((x) => { x.theorems[0].doc = "f doubles, always."; })],
+      ["something its proof reaches changed (Inspect's key)", (p) => p.facts((x) => { x.theorems[0].key = "k1 changed"; })],
+    ];
+    test.each(one)("only the theorem is audited again when %s", (_label, change) => {
+      const p = audited();
+      change(p);
+      const r = p.run("check");
+      expect(r.out).toContain("audit: 2 of 3 verdicts reused");
+      expect(p.runs()).toBe(4);
+      expect(readFileSync(join(p.base, "statechart-runs"), "utf8").split("\n").at(-2)).toBe("N.f_doubles");
+    }, 20000);
+
+    test("an added theorem alone is audited; a removed one takes its files with it", SPAWNS, () => {
+      const p = audited();
+      p.facts((x) => { x.theorems.push({ name: "N.f_extra", line: 9, endLine: 9, key: "k4", doc: null, claim: false, statement: "True", explicit: "True" }); });
+      expect(p.run("check").out).toContain("audit: 3 of 4 verdicts reused");
+      expect(p.runs()).toBe(4);
+      expect(Object.keys(verdicts(p).theorems)).toContain("f_extra");
+      p.facts((x) => { x.theorems.pop(); x.theorems.pop(); });
+      expect(p.run("check").out).toContain("audit: 2 of 2 verdicts reused");
+      expect(p.runs()).toBe(4);
+      expect(existsSync(join(p.dir, "lean-check/audit/f/f_doubles_rejects"))).toBe(false);
+    });
+
+    test("a fresh checkout reuses the verdicts and files of the per-user store", SPAWNS, () => {
+      const p = audited();
+      rmSync(join(p.dir, "lean-check/audit"), { recursive: true });
+      const r = p.run("check");
+      expect(r.out).toContain("audit: 3 of 3 verdicts reused");
+      expect(p.runs()).toBe(3);
+      for (const f of ["lemmas.mmd", "proof.mmd", "report.md"]) expect(existsSync(join(p.dir, "lean-check/audit/f/f_doubles", f))).toBe(true);
+      expect(r.code).toBe(0);
+    });
+
+    test("a reused finding stays a finding, from the checkout and from the per-user store", SPAWNS, () => {
+      const p = ready();
+      p.write("lean-check/lean/N/S.lean", "theorem f_doubles : True := by sorry\n");
+      const first = p.run("check");
+      expect(first.out).toMatch(/audit of f_doubles is not clean: Unproven gap/);
+      expect(first.code).toBe(1);
+      const runs = p.runs();
+      for (const fresh of [false, true]) {
+        if (fresh) rmSync(join(p.dir, "lean-check/audit"), { recursive: true });
+        const again = p.run("check");
+        expect(p.runs()).toBe(runs);
+        expect(again.out).toContain("verdicts reused");
+        expect(again.out).toMatch(/audit of f_doubles is not clean: Unproven gap/);
+        expect(again.code).toBe(1);
+      }
+    });
+
+    // Fable review F5: a module edited while the audit runs is audited in its new state, so nothing is kept under a key.
+    test("a Lean file edited while statechart runs keeps no verdict: the next check audits again", SPAWNS, () => {
+      const p = ready();
+      p.write("lean-check/lean/N/Other.lean", "-- a module beside the spec\n");
+      writeFileSync(join(p.base, "statechart-touch"), "");
+      expect(p.run("check").code).toBe(0);
+      expect(p.runs()).toBe(3);
+      rmSync(join(p.base, "statechart-touch"));
+      expect(p.run("check").out).not.toContain("verdicts reused");
+      expect(p.runs()).toBe(6);
+      expect(existsSync(join(p.base, "cache/lean-check/audit"))).toBe(true);
+      expect(p.run("check").out).toContain("audit: 3 of 3 verdicts reused");
+    });
+
+    // Fable closure review F9: an editor's lock file (Emacs .#Spec.lean, a dangling link) is not a Lean source.
+    test("a dot-named entry such as an editor lock file is skipped, not read", SPAWNS, () => {
+      const p = ready();
+      symlinkSync("owner@host.1234:1700000000", join(p.dir, "lean-check/lean/N/.#S.lean"));
+      const r = p.run("check");
+      expect(r.out).toContain("check: everything holds");
+      expect(r.code).toBe(0);
+    });
+
+    test("an error is never kept: the next check audits again", SPAWNS, () => {
+      const p = ready();
+      writeFileSync(join(p.base, "statechart-error"), "");
+      const r = p.run("check");
+      // The error line, not the tail of statechart's usage text (fable review F4).
+      expect(r.out).toMatch(/audit of f_doubles failed: statechart exit 2: boom/);
+      expect(r.out).not.toContain("usage line");
+      expect(r.code).toBe(2);
+      rmSync(join(p.base, "statechart-error"));
+      expect(p.run("check").code).toBe(0);
+      expect(p.runs()).toBe(3);
+    });
+
+    test("a stored error verdict, or a missing report.md, is not reused from the checkout", SPAWNS, () => {
+      const p = audited();
+      rmSync(join(p.base, "cache"), { recursive: true });
+      const v = verdicts(p);
+      v.theorems.f_doubles_witness = { ...v.theorems.f_doubles_witness, verdict: "error", detail: "boom" };
+      writeFileSync(join(p.dir, "lean-check/audit/f/verdicts.json"), JSON.stringify(v));
+      rmSync(join(p.dir, "lean-check/audit/f/f_doubles/report.md"));
+      expect(p.run("check").out).toContain("audit: 1 of 3 verdicts reused");
+      expect(p.runs()).toBe(5);
+    });
+  });
+
   test("an unapproved claim is awaiting approval and fails the check; statements shows who approved", SPAWNS, () => {
     const p = project();
     p.run("pin", "f");
@@ -552,6 +913,13 @@ describe("check (end to end with stand-ins)", () => {
     expect(JSON.parse(p.run("statements", "f", "--json").out)[0]).toMatchObject({ theorem: "f_doubles", sentence: "f doubles.", approval: "awaiting", approvedBy: null });
     p.run("approve", "f", "f_doubles", "--by", "Owner");
     expect(JSON.parse(p.run("statements", "f", "--json").out)[0]).toMatchObject({ approval: "approved", approvedBy: "Owner" });
+  });
+
+  // Trial 2, problem 6: a doc comment over several lines prints as one indented sentence.
+  test("statements folds the line breaks of a sentence", SPAWNS, () => {
+    const p = project();
+    p.facts((x) => { x.theorems[0].doc = "f doubles\nits   input."; });
+    expect(p.run("statements", "f").out).toContain("\n  f doubles its input.\n");
   });
 
   test("usage and setup errors exit 2 and name the operation and the bad value; pin needs only the source", SPAWNS, () => {
@@ -568,7 +936,52 @@ describe("check (end to end with stand-ins)", () => {
     q.write("lean-check/manifest.json", JSON.stringify({ format: "lean-check", version: 1, targets: { f: { source: { file: "src/f.ts", from: 2, to: 2 } } } }));
     expect(q.run("pin", "f").code).toBe(0);
     // SKILL.md step 1's done condition: drift names the target unchanged with only rule and source written.
-    expect(q.run("drift")).toMatchObject({ code: 0, out: expect.stringContaining("source lines src/f.ts:2-2 unchanged") });
+    expect(q.run("drift")).toMatchObject({ code: 0, out: expect.stringContaining("f: source lines src/f.ts:2-2 unchanged") });
+  });
+
+  // Trial 2, problem 3: lines the model copies from another file (a constant) are pinned beside the source, and drift
+  // and check fail when they change.
+  test("pin pins every copied range in source.also; drift and check name the target and fail when one changes", SPAWNS, () => {
+    const p = project();
+    p.write("src/k.ts", "export const K = 2;\n");
+    editManifest(p.dir, (t) => { t.source.also = [{ file: "src/k.ts", from: 1, to: 1 }]; });
+    const unpinned = p.run("drift");
+    expect(unpinned.out).toContain("f: copied lines src/k.ts:1-1 are not pinned (run pin f)");
+    expect(unpinned.code).toBe(1);
+    expect(p.run("pin", "f").code).toBe(0);
+    p.run("approve", "f", "f_doubles", "--by", "Owner");
+    expect(p.run("drift")).toMatchObject({ code: 0, out: expect.stringContaining("f: copied lines src/k.ts:1-1 unchanged") });
+    expect(p.run("check").code).toBe(0);
+    p.write("src/k.ts", "export const K = 3;\n");
+    for (const cmd of ["drift", "check"]) expect(p.run(cmd), cmd).toMatchObject({ code: 1, out: expect.stringContaining("f: copied lines src/k.ts:1-1 changed since pin") });
+  });
+
+  // Version selection: lean and lake are asked in lean-check/lean, where elan reads the project's lean-toolchain.
+  test("runs with the supported version the project's lean-toolchain names, asked in lean-check/lean", SPAWNS, () => {
+    const p = ready();
+    for (const v of SUPPORTED_LEAN) {
+      p.write("lean-check/lean/lean-toolchain", `leanprover/lean4:v${v}\n`);
+      expect(p.run("statements", "f"), v).toMatchObject({ code: 0, out: expect.stringContaining("f_doubles") });
+    }
+  });
+
+  test("an unsupported or missing lean-toolchain, or a Lean that is not the one it names, is exit 2", SPAWNS, () => {
+    const p = ready();
+    p.write("lean-check/lean/lean-toolchain", "leanprover/lean4:v4.35.0\n");
+    expect(p.run("check")).toMatchObject({ code: 2, out: expect.stringContaining('lean-check/lean/lean-toolchain names "leanprover/lean4:v4.35.0"') });
+    rmSync(join(p.dir, "lean-check/lean/lean-toolchain"));
+    expect(p.run("check")).toMatchObject({ code: 2, out: expect.stringContaining("lean-check/lean/lean-toolchain is missing") });
+    p.write("lean-check/lean/lean-toolchain", "leanprover/lean4:v4.36.0\n");
+    writeFileSync(join(p.base, "bin/lean-version"), "Lean (version 4.34.1, not elan)\n");
+    expect(p.run("check")).toMatchObject({ code: 2, out: expect.stringContaining("names v4.36.0") });
+  });
+
+  // Fable review F3: two theorems of the spec with one short name showed one verdict (a sorry one as clean).
+  test("two theorems of the spec with the same short name are refused with exit 2 (audit folders are keyed by short name)", SPAWNS, () => {
+    const p = ready();
+    p.facts((x) => { x.theorems.push({ ...x.theorems[1], name: "M.f_doubles_witness" }); });
+    for (const args of [["check"], ["audit", "f"]])
+      expect(p.run(...args), args.join(" ")).toMatchObject({ code: 2, out: expect.stringContaining("theorems share the short name f_doubles_witness") });
   });
 
   test("two claims with the same short name are refused with exit 2 (approvals are keyed by short name)", SPAWNS, () => {

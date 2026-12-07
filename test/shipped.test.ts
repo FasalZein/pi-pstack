@@ -7,7 +7,14 @@ import { runSync, type Manifest } from "../scripts/sync.ts";
 const root = resolve(import.meta.dir, "..");
 const manifest: Manifest = JSON.parse(readFileSync(join(root, "sync/manifest.json"), "utf8"));
 const pstack = manifest.sources.pstack;
+const suite = manifest.sources["formal-verification-suite"];
 const vendorDir = join(root, "vendor", "pstack");
+const suiteDir = join(root, "vendor", "formal-verification-suite");
+// Owner decision 2026-12-07 ("theirs as base, our parts on top"): these skills ship from
+// edxeth/formal-verification-suite; our parts are transforms on its files and local/ files.
+const SUITE_BASE = ["create-formal-verification-skill", "lean-check", "statechart"];
+const sourceOf = (rel: string) => (SUITE_BASE.includes(rel.split("/")[0]) ? suite : pstack);
+const vendorOf = (rel: string) => (SUITE_BASE.includes(rel.split("/")[0]) ? suiteDir : vendorDir);
 const skillsDir = join(root, "skills");
 const localDir = join(root, "local");
 
@@ -47,16 +54,18 @@ const TRANSFORMED_35 = [
 ];
 // Added upstream in cursor/plugins #1324 (pin eb55343): no Cursor primitive, ships as an exact copy.
 const ADDED_EB55343 = ["reframe"];
-// This repository's own skill (local/skills/lean-check), shipped unchanged.
+// First this repository's own skill (local/skills/lean-check); from 2026-12-07 it ships from formal-verification-suite.
 const LOCAL_ONLY = ["lean-check"];
 // Shipped path under skills/ -> upstream source, for the reviewed transforms only.
 const TRANSFORMED: Record<string, string> = {
   "no-comments/SKILL.md": "skills/no-comments/SKILL.md",
   "no-comments/references/comment-sicko.md": "agents/comment-sicko.md",
   ...Object.fromEntries(TRANSFORMED_35.map((s) => [`${s}/SKILL.md`, `skills/${s}/SKILL.md`])),
-  // Owner decision: the formal verification skills check TLA+ models with everystate, not Java TLC.
-  ...Object.fromEntries(FORMAL_VERIFICATION.map((s) => [`${s}/SKILL.md`, `skills/${s}/SKILL.md`])),
-  "statechart/scripts/run.ts": "skills/statechart/scripts/run.ts",
+  // Owner rules: TLA+ models are checked with the everystate pinned by the repository or by Nix, and Lean is the one on
+  // PATH; maintain-formal-verification-skill compares everystate with Java TLC; lean-check stays asked-only.
+  ...Object.fromEntries([...FORMAL_VERIFICATION, "lean-check"].map((s) => [`${s}/SKILL.md`, `skills/${s}/SKILL.md`])),
+  // lean-check: the T.ctorIdx exception (Inspect.lean, layout.md) and the Lean-on-PATH message (lean-check.ts).
+  ...Object.fromEntries(["references/layout.md", "scripts/Inspect.lean", "scripts/lean-check.ts"].map((f) => [`lean-check/${f}`, `skills/lean-check/${f}`])),
   // The live chart page (local/skills/statechart): compile() hands the page its parts, the worker writes it, --open opens it.
   // The view's rules export (ir.ts, frontends/view.ts) and the label escaping that the overview shares (backends/mermaid.ts).
   ...Object.fromEntries(["pipeline.ts", "worker.ts", "statechart.ts", "ir.ts", "frontends/view.ts", "backends/mermaid.ts"].map((f) => [`statechart/scripts/${f}`, `skills/statechart/scripts/${f}`])),
@@ -64,9 +73,8 @@ const TRANSFORMED: Record<string, string> = {
   // Lean mode (cursor/plugins #1366): `Readonly<Record<string, V>>` becomes the mapped type `{ readonly [k in string]: V }`,
   // whose keyof is `string` as upstream's is (an index signature would widen it to `string | number`),
   // because the Cursor-flag check reads the word `Readonly`.
-  // Lean v4.36.0 (owner pin): the version and the release assets move from v4.34.1 in ir.ts, toolchain.ts and SKILL.md.
   ...Object.fromEntries(["lean/toolchain.ts", "lean/ir.ts", "lean/backends/mermaid.ts"].map((f) => [`statechart/scripts/${f}`, `skills/statechart/scripts/${f}`])),
-  // A lean on PATH that exists but fails stops with its stderr instead of falling through to mise.
+  // A lean on PATH that exists but fails stops with its stderr; no mise install of Lean (a check downloads nothing).
   "statechart/scripts/lean/run.ts": "skills/statechart/scripts/lean/run.ts",
 };
 const PINNED_COMMIT = "eb55343ae3a4756eb49fee9367d1e870992414b4";
@@ -84,18 +92,21 @@ describe("manifest", () => {
     expect(pin).toEqual({ repo: "https://github.com/cursor/plugins", path: "pstack", commit: PINNED_COMMIT });
   });
 
-  // Owner decision 2026-12-07: edxeth/formal-verification-suite v0.1.0 is vendored now and becomes the base of the
-  // verification skills in the next slice; until then every file is omitted, so it ships nothing.
-  test("pins formal-verification-suite at v0.1.0 with its LICENSE, and ships none of it yet", () => {
-    const { files, ...pin } = manifest.sources["formal-verification-suite"];
+  // Owner decision 2026-12-07: edxeth/formal-verification-suite v0.1.0 is the base of the verification skills it ships
+  // and we ship too. Its files under those skills ship (its own statechart tests aside); the rest stays omitted, and
+  // pstack's copies of those skills are omitted.
+  test("pins formal-verification-suite at v0.1.0 and ships exactly its three base skills", () => {
+    const { files, ...pin } = suite;
     expect(pin).toEqual({ repo: "https://github.com/edxeth/formal-verification-suite", path: "", commit: "aceb8a2ab8d4d116ab89cf85032c6ebc35ebd2f6" });
     expect(Object.keys(manifest.sources).sort()).toEqual(["formal-verification-suite", "pstack"]);
-    expect(files.LICENSE?.action).toBe("omit");
-    expect(readFileSync(join(root, "vendor/formal-verification-suite/LICENSE"), "utf8")).toStartWith("MIT License");
+    expect(readFileSync(join(suiteDir, "LICENSE"), "utf8")).toStartWith("MIT License");
     for (const [path, entry] of Object.entries(files)) {
-      expect(entry.action, path).toBe("omit");
-      expect(entry.action === "omit" && entry.reason, path).toContain("base switch");
+      const base = SUITE_BASE.some((s) => path.startsWith(`skills/${s}/`)) && !path.startsWith("skills/statechart/scripts/test/");
+      expect(entry.action === "omit" ? "omit" : "ships", path).toBe(base ? "ships" : "omit");
+      expect("replacedByLocal" in entry, path).toBe(false);
     }
+    for (const [path, entry] of Object.entries(pstack.files))
+      if (SUITE_BASE.some((s) => path.startsWith(`skills/${s}/`))) expect(entry.action, path).toBe("omit");
   });
 
   test("committed skills/ equals a fresh fail-closed import of vendor/", () => {
@@ -155,17 +166,17 @@ describe("shipped skills", () => {
         const rel = file.slice(skillsDir.length + 1);
         if (existsSync(join(localDir, "skills", rel))) {
           // Repository-owned file: the import copies it from local/; the drift check above covers its bytes.
-          expect(pstack.files[`skills/${rel}`], rel).toBeUndefined();
+          expect(sourceOf(rel).files[`skills/${rel}`]?.action ?? "omit", rel).toBe("omit");
           continue;
         }
         if (rel in TRANSFORMED) {
-          const entry = pstack.files[TRANSFORMED[rel]];
+          const entry = sourceOf(rel).files[TRANSFORMED[rel]];
           expect(entry?.action, rel).toBe("transform");
           expect(("to" in entry && entry.to) || TRANSFORMED[rel], rel).toBe(`skills/${rel}`);
           continue;
         }
-        expect(pstack.files[`skills/${rel}`]?.action, rel).toBe("copy");
-        expect(readFileSync(file).equals(readFileSync(join(vendorDir, "skills", rel))), rel).toBe(true);
+        expect(sourceOf(rel).files[`skills/${rel}`]?.action, rel).toBe("copy");
+        expect(readFileSync(file).equals(readFileSync(join(vendorOf(rel), "skills", rel))), rel).toBe(true);
       }
     }
   });

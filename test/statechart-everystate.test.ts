@@ -4,13 +4,12 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-// Differential test: the shipped statechart, run with everystate (no TLA2TOOLS, no JAVA, no EVERYSTATE_BINARY), against
+// Differential test: the shipped statechart, run with everystate through the JAVA and TLA2TOOLS of the setup (no EVERYSTATE_BINARY), against
 // the reports, charts and exit codes that upstream recorded from Java TLC in its vendored corpus.
 const root = resolve(import.meta.dir, "..");
 const launcher = join(root, "skills/statechart/scripts/statechart");
 const corpus = join(root, "vendor/pstack/skills/statechart/scripts/test/corpus");
-// Measured: the slowest case (MediaPlayerProps) takes about 6 s with everystate in the npx cache;
-// the first case can also pay the npx download.
+// Measured: the slowest case (MediaPlayerProps) takes about 6 s.
 const CASE_TIMEOUT_MS = 60_000;
 
 const read = (file: string) => (existsSync(file) ? readFileSync(file, "utf8") : null);
@@ -21,6 +20,14 @@ const expectedExit = (dir: string) => {
   return plain === 0 ? 0 : [11, 12, 13].includes(plain) ? 1 : 2;
 };
 
+
+// The model checker comes from the setup, never from a download: JAVA (an everystate-java, pinned by the repository or
+// by Nix) and TLA2TOOLS must be set, as statechart itself requires.
+const checkerEnv = (): NodeJS.ProcessEnv => {
+  if (!process.env.JAVA || !process.env.TLA2TOOLS)
+    throw new Error("Set JAVA (everystate-java, pinned by Nix) and TLA2TOOLS to run the checker tests.");
+  return process.env;
+};
 const run = (args: string[], env: NodeJS.ProcessEnv) =>
   new Promise<{ status: number | null; stderr: string }>((done, fail) => {
     const child = spawn(launcher, args, { env, stdio: ["ignore", "ignore", "pipe"] });
@@ -31,7 +38,7 @@ const run = (args: string[], env: NodeJS.ProcessEnv) =>
   });
 
 describe("statechart with everystate gives the reports and charts that Java TLC gave", () => {
-  const { TLA2TOOLS: _jar, JAVA: _java, EVERYSTATE_BINARY: _binary, ...env } = process.env;
+  const { EVERYSTATE_BINARY: _binary, ...env } = checkerEnv();
   for (const name of readdirSync(corpus).sort()) {
     test(
       name,
@@ -59,4 +66,22 @@ describe("statechart with everystate gives the reports and charts that Java TLC 
       CASE_TIMEOUT_MS,
     );
   }
+});
+
+// Owner rule: a check downloads nothing, and a missing setup is exit 2.
+describe("statechart without its checker setup", () => {
+  for (const missing of [["JAVA"], ["TLA2TOOLS"], ["JAVA", "TLA2TOOLS"]])
+    test("exits 2 without " + missing.join(" and "), async () => {
+      const env: NodeJS.ProcessEnv = { ...process.env };
+      for (const name of missing) delete env[name];
+      const tmp = mkdtempSync(join(tmpdir(), "statechart-nosetup-"));
+      try {
+        const r = await run([join(corpus, "Counter", "Counter.tla"), "--out", join(tmp, "out")], env);
+        expect(r.status).toBe(2);
+        expect(r.stderr).toMatch(/^Cannot find TLC: set TLA2TOOLS and JAVA/);
+        expect(existsSync(join(tmp, "out"))).toBe(false);
+      } finally {
+        rmSync(tmp, { recursive: true, force: true });
+      }
+    });
 });

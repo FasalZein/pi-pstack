@@ -14,13 +14,13 @@ Draw how a TLA+ system moves between states or how a Lean 4 proof works, in the 
 
 ### TLA+ models
 
-Work in a scratch folder outside the repo, write a TLA+ spec and its config, and run:
+Work in a scratch folder outside the repo, write a TLA+ spec and its config, and run the command below. Run a model that a repo keeps where it lives, with `--out` outside the repo: `JAVA` names the model checker pinned by the repository or by Nix, and the check downloads nothing. The command writes nothing beside the spec when `--out` is elsewhere.
 
 ```sh
 <skill dir>/scripts/statechart SPEC.tla [--config FILE] [--view FILE] [--out DIR] [--open]
 ```
 
-In TLA+ mode, the command checks the spec with everystate, a TLA+ model checker with TLC's command line and output, at a pinned version through `npx`. It needs Node with `npx`, and no Java. The first TLA+ run downloads it and needs network access. To check with Java TLC instead, set `TLA2TOOLS` to the path of `tla2tools.jar` and `JAVA` to a java binary. `--tactics` applies only to `.lean` files and exits 2 on `.tla` inputs.
+TLA+ mode runs `$JAVA` with `TLA2TOOLS` as the TLC jar. Both must be set, `JAVA` as an absolute path, or the command exits 2; it never installs Java. In this setup `JAVA` is `everystate-java`, which runs everystate and ignores the jar that `TLA2TOOLS` names. `--tactics` applies only to `.lean` files and exits 2 on `.tla` inputs.
 
 ### Lean 4 proofs
 
@@ -35,7 +35,7 @@ Run against a `.lean` file pinned to Lean `v4.36.0`, or a standalone `.lean` fil
 - `--view FILE` applies a plain-English view module to `lemmas.mmd` and `proof.mmd`.
 - `--tactics` shows raw Lean tactic lines inside `proof.mmd` boxes.
 - `--config` and `--open` apply only to TLA+ specs and exit 2 on `.lean` inputs.
-- Toolchain lookup checks `LEAN_SYSROOT`, then `lean` and `lake` on `PATH` from the package root, then a pinned `mise` `http:lean` install for `v4.36.0`. Every resolved binary must report `v4.36.0`. Any other pin or version exits 2.
+- Toolchain lookup checks `LEAN_SYSROOT`, then `lean` and `lake` on `PATH` from the package root (the Lean pinned by the repository or by Nix, not an elan or mise install: the command installs no Lean, and with none found it exits 2). A pinned file's binary must report exactly its pin; for a file with no `lean-toolchain` it must report `v4.36.0`. Any other pin or version exits 2.
 - Runs on a Lake package call `lake setup-file` in place. `lake setup-file` writes the gitignored `.lake/` folder and may create `lake-manifest.json` when the package has none. Copy the Lake package into a temporary folder first so `.lake/` stays out of your checkout.
 
 ## TLA+ workflow
@@ -43,7 +43,7 @@ Run against a `.lean` file pinned to Lean `v4.36.0`, or a standalone `.lean` fil
 ### Write the spec
 
 - Write each rule the operator agrees to as an `INVARIANT`. A rule can check a screen, a result, a stored value, or a message. Add any variable a rule needs, and never weaken a rule to make it hold.
-- Write `Next` as a disjunction of actions, such as `YouPressPlay \/ YouPressStop`. Otherwise TLC names every step `Next`.
+- Write `Next` as a disjunction of actions, such as `YouPressPlay \/ YouPressStop`. Otherwise TLC names every step `Next`. Put a quantifier over a state variable inside a named action, such as `RenewAny == \E c \in alive : Renew(c)`: written in `Next` itself, it names its steps `Next` too. Quantifying over a constant set keeps the names, and the `params` that `everystate conform` matches, but can double the check time.
 - A state with no step out breaks `NoDeadlock`, even when it is a valid end state. If an `INVARIANT` or `PROPERTY` already uses `NoDeadlock`, the rule name is `CHECK_DEADLOCK`. Add a no-op end-state action to `Next`, such as `Done == phase \in {"paid", "failed"} /\ UNCHANGED vars`, and label it in `step()`.
 
 ### Pick the TLA+ chart

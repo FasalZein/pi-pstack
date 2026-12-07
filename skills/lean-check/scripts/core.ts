@@ -25,8 +25,20 @@ export const fold = (s: string) => s.replace(/\s+/g, " ").trim();
 export const isCompanion = (name: string) => /_(witness|rejects)$/.test(name);
 export const shortName = (name: string) => name.split(".").pop() as string;
 
-/** Statement hash (layout.md): sha256 of the folded sentence, a newline, and the folded fully explicit statement Lean printed. */
-export const statementHash = (sentence: string, explicit: string) => sha256(`${fold(sentence)}\n${fold(explicit)}`);
+/** Fork: Lean's macro-generated names (`x._@.M.123._hygCtx._hyg.11`) carry counters that change between Lean versions.
+Each distinct one is numbered by first appearance, so the hash keeps which names are the same, not their counters. */
+const hygienic = /([A-Za-z0-9_'!?]+)\._@\.[^\s():,]*?\._hyg\.\d+/g;
+export const normalizeHygiene = (s: string) => {
+  const seen = new Map<string, number>();
+  return s.replace(hygienic, (m: string, base: string) => {
+    if (!seen.has(m)) seen.set(m, seen.size);
+    return `${base}._@.${seen.get(m)}`;
+  });
+};
+
+/** Statement hash (layout.md): sha256 of the folded sentence, a newline, and the folded fully explicit statement Lean
+printed, with macro-generated names numbered by first appearance. */
+export const statementHash = (sentence: string, explicit: string) => sha256(`${fold(sentence)}\n${fold(normalizeHygiene(explicit))}`);
 
 /** Short names that more than one claim has: approvals are keyed by short name, so such claims are refused. */
 export function duplicateShortNames(names: string[]): string[] {
@@ -43,52 +55,116 @@ export function approvalOf(name: string, sentence: string, explicit: string, app
   return recorded.hash === statementHash(sentence, explicit) ? "approved" : "changed";
 }
 
-/** A JSON number kept exactly: `key` is its canonical value, so 100, 1e2 and 100.0 share one key and two integers that differ past 2^53 do not. */
-export class ExactNumber {
-  readonly key: string;
-  constructor(key: string) {
-    this.key = key;
+/** How many times `ch` repeats at the start, or at the end, of `s`: plain scans, linear on any input. */
+const leading = (s: string, ch: string) => {
+  let n = 0;
+  while (n < s.length && s[n] === ch) n++;
+  return n;
+};
+const trailing = (s: string, ch: string) => {
+  let n = 0;
+  while (n < s.length && s[s.length - 1 - n] === ch) n++;
+  return n;
+};
+
+/** The exponent text `(negative ? "-" : "") + magnitude` plus `delta`, as decimal text ("0" for zero). `magnitude` has no
+leading zeros ("" is zero) and `|delta|` stays below 10^15 (it is bounded by the line length). Only the last 15 digits
+and a run of carries or borrows change, so the cost is linear in the length. */
+function addExponent(negative: boolean, magnitude: string, delta: number): string {
+  const sign = negative ? -1 : 1;
+  if (magnitude.length <= 15) {
+    const sum = sign * Number(magnitude || "0") + delta;
+    return sum === 0 ? "0" : String(sum);
   }
+  // |exponent| >= 10^15 > |delta|: the sign stays, the magnitude moves by sign * delta.
+  let high = magnitude.slice(0, -15);
+  let low = Number(magnitude.slice(-15)) + sign * delta;
+  if (low >= 1e15) {
+    low -= 1e15;
+    const nines = trailing(high, "9");
+    const rest = high.slice(0, high.length - nines);
+    high = (rest === "" ? "1" : rest.slice(0, -1) + String(Number(rest.at(-1)) + 1)) + "0".repeat(nines);
+  } else if (low < 0) {
+    low += 1e15;
+    const zeros = trailing(high, "0");
+    const rest = high.slice(0, high.length - zeros);
+    high = rest.slice(0, -1) + String(Number(rest.at(-1)) - 1) + "9".repeat(zeros);
+  }
+  const text = high + String(low).padStart(15, "0");
+  return `${negative ? "-" : ""}${text.slice(leading(text, "0"))}`;
 }
 
-const NUMBER_TOKEN = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/;
-
-/** The canonical value of a JSON number token: an integer as its digits, any other value as digits and a power of ten. */
-export function exactNumber(token: string): ExactNumber {
-  const m = NUMBER_TOKEN.exec(token);
-  if (m === null) throw new SetupError(`not a JSON number: ${JSON.stringify(token)}`);
-  const [, sign, whole, fraction = "", exponent = "0"] = m;
-  let digits = (whole + fraction).replace(/^0+/, "");
-  if (digits === "") return new ExactNumber("0");
-  let exp = BigInt(exponent) - BigInt(fraction.length);
-  const trailing = digits.length - digits.replace(/0+$/, "").length;
-  digits = digits.slice(0, digits.length - trailing);
-  exp += BigInt(trailing);
-  return new ExactNumber(`${sign}${digits}e${exp}`);
+/** The exact value of a JSON number token as text: "0", or the sign, the digits without leading or trailing zeros, "e"
+and the exponent of the last digit. Equal values give equal text; a huge exponent costs its length, not its size. */
+function exactNumber(token: string): string {
+  const negative = token[0] === "-";
+  const body = negative ? token.slice(1) : token;
+  const e = body.search(/[eE]/);
+  const mantissa = e < 0 ? body : body.slice(0, e);
+  let exp = e < 0 ? "0" : body.slice(e + 1);
+  const expNegative = exp[0] === "-";
+  if (exp[0] === "-" || exp[0] === "+") exp = exp.slice(1);
+  const dot = mantissa.indexOf(".");
+  const frac = dot < 0 ? "" : mantissa.slice(dot + 1);
+  const all = dot < 0 ? mantissa : mantissa.slice(0, dot) + frac;
+  const zeros = trailing(all, "0");
+  const digits = all.slice(leading(all, "0"), all.length - zeros);
+  if (digits === "") return "0";
+  // The value is digits * 10^(exp - frac.length + trailing zeros removed).
+  return `${negative ? "-" : ""}${digits}e${addExponent(expNegative, exp.slice(leading(exp, "0")), zeros - frac.length)}`;
 }
 
-/** JSON.parse with every number kept exactly (an ordinary parse rounds integers past 2^53 to the same double). */
-export function parseExact(line: string): unknown {
-  return JSON.parse(line, (_key, value: unknown, context?: { source?: string }) => {
-    if (typeof value !== "number") return value;
-    if (typeof context?.source !== "string") throw new SetupError("this JavaScript runtime gives JSON.parse no number source text, so numbers cannot be compared exactly");
-    return exactNumber(context.source);
-  });
+/** Parsed JSON whose every string, value or key, is tagged: `"s"` and the string, or `"n"` and a number's exact text. */
+export type Json = null | boolean | string | Json[] | { [key: string]: Json };
+
+const NUMBER = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+/** Parses JSON text as JSON.parse does (the same texts refused with its SyntaxError, the last duplicate key wins), keeping
+numbers exact: one scan tags each string token `"s…"` and replaces each number token with `"n<exact text>"`, and
+JSON.parse reads the result. Tags keep a string from equalling a number and make every key an own data property. */
+export function parseJson(text: string): Json {
+  JSON.parse(text);
+  const parts: string[] = [];
+  let last = 0;
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === '"') {
+      parts.push(text.slice(last, i + 1), "s");
+      last = ++i;
+      while (text[i] !== '"') i += text[i] === "\\" ? 2 : 1;
+      i++;
+    } else if (c === "-" || (c >= "0" && c <= "9")) {
+      NUMBER.lastIndex = i;
+      const token = NUMBER.exec(text)![0];
+      parts.push(text.slice(last, i), `"n${exactNumber(token)}"`);
+      i += token.length;
+      last = i;
+    } else i++;
+  }
+  parts.push(text.slice(last));
+  return JSON.parse(parts.join("")) as Json;
 }
 
-/** Structural equality of parsed JSON: object key order does not matter, array order does; exact numbers compare by value. */
-export function jsonEqual(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (a instanceof ExactNumber || b instanceof ExactNumber) return a instanceof ExactNumber && b instanceof ExactNumber && a.key === b.key;
-  if (Array.isArray(a) || Array.isArray(b)) {
-    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x, i) => jsonEqual(x, b[i]));
+/** Structural equality of parsed JSON: object key order does not matter, array order does, numbers compare exactly.
+It walks with its own stack, so any nesting JSON.parse reads compares. */
+export function jsonEqual(a: Json, b: Json): boolean {
+  const todo: [Json, Json][] = [[a, b]];
+  while (todo.length > 0) {
+    const [x, y] = todo.pop()!;
+    if (x === y) continue;
+    if (Array.isArray(x) || Array.isArray(y)) {
+      if (!Array.isArray(x) || !Array.isArray(y) || x.length !== y.length) return false;
+      for (let i = 0; i < x.length; i++) todo.push([x[i], y[i]]);
+    } else if (x && y && typeof x === "object" && typeof y === "object") {
+      const kx = Object.keys(x);
+      if (kx.length !== Object.keys(y).length) return false;
+      for (const k of kx) {
+        if (!Object.hasOwn(y, k)) return false;
+        todo.push([x[k], y[k]]);
+      }
+    } else return false;
   }
-  if (a && b && typeof a === "object" && typeof b === "object") {
-    const ka = Object.keys(a).sort();
-    const kb = Object.keys(b).sort();
-    return ka.length === kb.length && ka.every((k, i) => k === kb[i] && jsonEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
-  }
-  return false;
+  return true;
 }
 
 /** Splits a command's output into lines; a trailing newline ends the last line rather than starting an empty one. */
@@ -99,12 +175,12 @@ export function outputLines(out: string): string[] {
   return lines;
 }
 
-export function parseLines(lines: string[], who: string): unknown[] {
+export function parseLines(lines: string[], who: string): Json[] {
   return lines.map((line, i) => {
     try {
-      return parseExact(line);
+      return parseJson(line);
     } catch (e) {
-      if (e instanceof SetupError) throw e;
+      if (!(e instanceof SyntaxError)) throw e;
       throw new SetupError(`${who}: line ${i + 1} is not JSON: ${JSON.stringify(line.slice(0, 200))}`);
     }
   });
@@ -133,7 +209,9 @@ export const exitCode = (outcomes: Outcome[]): 0 | 1 | 2 =>
 export type Command = string[];
 /** A wrong version: the real-code command and the Lean function of the wrong module that must print the same. */
 export type WrongVersion = { real: Command; lean: string };
-export type Source = { file: string; from: number; to: number; sha256?: string };
+export type Range = { file: string; from: number; to: number; sha256?: string };
+/** The pinned function, and the ranges of other files whose code or constants the model copies (`also`, optional). */
+export type Source = Range & { also?: Range[] };
 export type Target = {
   rule: string;
   source: Source;
@@ -171,9 +249,16 @@ export function checkSource(raw: unknown, name: string): Source {
   const t = checkHead(raw)[name];
   if (!t || typeof t !== "object") bad(`targets.${name}`, t);
   const s = (t as Record<string, unknown>).source as Record<string, unknown> | undefined;
-  if (!s || typeof s !== "object" || typeof s.file !== "string" || s.file === "" || !Number.isInteger(s.from) || !Number.isInteger(s.to) || (s.from as number) < 1 || (s.to as number) < (s.from as number))
-    bad(`targets.${name}.source`, s);
-  if (s!.sha256 !== undefined && (typeof s!.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(s!.sha256))) bad(`targets.${name}.source.sha256`, s!.sha256);
+  const range = (r: Record<string, unknown> | undefined, field: string) => {
+    if (!r || typeof r !== "object" || typeof r.file !== "string" || r.file === "" || !Number.isInteger(r.from) || !Number.isInteger(r.to) || (r.from as number) < 1 || (r.to as number) < (r.from as number))
+      bad(field, r);
+    if (r!.sha256 !== undefined && (typeof r!.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(r!.sha256))) bad(`${field}.sha256`, r!.sha256);
+  };
+  range(s, `targets.${name}.source`);
+  if (s!.also !== undefined) {
+    if (!Array.isArray(s!.also)) bad(`targets.${name}.source.also`, s!.also);
+    (s!.also as Record<string, unknown>[]).forEach((r, i) => range(r, `targets.${name}.source.also[${i}]`));
+  }
   return s as unknown as Source;
 }
 
@@ -359,5 +444,25 @@ ${arms}
 `;
 }
 
-/** Lean's version line names exactly 4.36.0 (not 4.36.00, not 4.36.0-rc1). */
-export const isLeanVersion = (versionOutput: string) => /\bversion 4\.36\.0(?![0-9.\-])/.test(versionOutput);
+/**
+ * The Lean versions lean-check runs, newest first. A project names one in lean-check/lean/lean-toolchain; elan runs that
+ * one for every lean and lake started in that folder. Inspect.lean must compile and behave the same on each.
+ */
+export const SUPPORTED_LEAN = ["4.36.0"] as const;
+
+/**
+ * The version a lean-toolchain file names, when it is one of SUPPORTED_LEAN: `leanprover/lean4:v4.36.0`, `v4.36.0` or
+ * `4.36.0` on its first line that is not empty. A channel (`stable`), a nightly, a release candidate or another
+ * version is a setup error naming the file's text.
+ */
+export function supportedToolchain(text: string, file: string): string {
+  const line = text.split(/\r?\n/).map((l) => l.trim()).find((l) => l !== "") ?? "";
+  const m = line.match(/^(?:leanprover\/lean4:)?v?(\d+\.\d+\.\d+)$/);
+  if (!m || !(SUPPORTED_LEAN as readonly string[]).includes(m[1]))
+    throw new SetupError(`find Lean: ${file} names ${JSON.stringify(line)}; lean-check runs Lean ${SUPPORTED_LEAN.map((v) => `v${v}`).join(" or ")} (write leanprover/lean4:v${SUPPORTED_LEAN[0]})`);
+  return m[1];
+}
+
+/** Lean's version line names exactly this version (for 4.34.1: not 4.34.10, not 4.34.1-rc1). */
+export const isLeanVersion = (versionOutput: string, version: string) =>
+  new RegExp(`\\bversion ${version.replaceAll(".", "\\.")}(?![0-9.\\-])`).test(versionOutput);

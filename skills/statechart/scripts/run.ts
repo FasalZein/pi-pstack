@@ -64,7 +64,6 @@ export function* fileLines(file: string) {
   }
 }
 
-const EVERYSTATE = "everystate@0.4.3";
 export const PINNED_FLAGS = ["-workers", "1", "-fp", "0", "-lncheck", "final"];
 const SANY_ERRORS = /^\*\*\* ?(?:Errors|Abort messages|Parse Error)/m;
 
@@ -181,17 +180,17 @@ const runToFiles = (
     });
   });
 
-async function findTlc(cwd: string) {
+// Fork (formal-verification): never install Java and TLC with mise. In this setup JAVA is everystate-java, which runs
+// everystate and ignores the jar that TLA2TOOLS names; a process without them must stop, not check with Java TLC instead.
+async function findTlc() {
   const { TLA2TOOLS, JAVA } = process.env;
-  if (TLA2TOOLS) return { jar: TLA2TOOLS, java: JAVA || "java", prefix: [] };
-  // everystate stands in for `java -cp tla2tools.jar <main class>`: it reads -DTLA-Library and ignores the other JVM flags and the jar.
-  const prefix = ["--yes", EVERYSTATE, "java"];
-  const r = await runChild("npx", ["--yes", EVERYSTATE, "--version"], { cwd, env: process.env });
-  if (r.status !== 0)
+  if (!TLA2TOOLS || !JAVA)
     throw new Error(
-      `Cannot start the model checker: npx --yes ${EVERYSTATE} --version failed: ${r.error?.message ?? (r.stderr.trim() || `exit ${r.status}`)}\nThe first run downloads everystate with npx and needs the network. Or check with Java TLC: set TLA2TOOLS to the path of tla2tools.jar, and JAVA to a java binary (Java 11 or later).`,
+      `Cannot find TLC: set TLA2TOOLS and JAVA (TLA2TOOLS=${JSON.stringify(TLA2TOOLS ?? "")}, JAVA=${JSON.stringify(JAVA ?? "")}). This setup checks with everystate through everystate-java and does not install Java.`,
     );
-  return { jar: "tla2tools.jar", java: "npx", prefix };
+  if (!path.isAbsolute(JAVA))
+    throw new Error(`Cannot find TLC: JAVA must be an absolute path, got ${JSON.stringify(JAVA)}; the check runs it from a temporary folder.`);
+  return { jar: TLA2TOOLS, java: JAVA };
 }
 
 const exitClass = (status: number | null) =>
@@ -266,7 +265,7 @@ export async function check(specFile: string, configFile: string): Promise<Check
   const folder = path.dirname(path.resolve(specFile));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "statechart-"));
   try {
-    const tlc = await findTlc(dir);
+    const tlc = await findTlc();
     const config = (name: string, sections: ConfigSection[], extra: string[]) => {
       fs.writeFileSync(path.join(dir, `${name}.cfg`), configText(sections, extra));
       return [`-metadir`, path.join(dir, `meta-${name}`), "-config", path.join(dir, `${name}.cfg`)];
@@ -277,7 +276,6 @@ export async function check(specFile: string, configFile: string): Promise<Check
       return runToFiles(
         tlc.java,
         [
-          ...tlc.prefix,
           `-Djava.io.tmpdir=${tmp}`,
           `-DTLA-Library=${folder}`,
           "-Dstdout.encoding=UTF-8",

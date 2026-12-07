@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End to end on the example project that ships with the skill (local/skills/lean-check/references/example: one
+# End to end on the example project that ships with the skill (skills/lean-check/references/example: one
 # TypeScript discount function, its Lean model, runners, generator, wrong versions and two claims), with the real
 # Lean v4.36.0 and the shipped statechart. check exits 0 once the approvals are in; then each break below must give
 # exit 1 with its named finding. The breaks include every attack of the independent review that once passed the gate.
@@ -11,6 +11,8 @@ tool=$repo/skills/lean-check/scripts/lean-check
 example=$repo/skills/lean-check/references/example
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+# lean-check keeps audit verdicts in a per-user store; keep this run's store in the temporary folder.
+export XDG_CACHE_HOME=$work/cache
 S=lean-check/lean/Checks/Discount/Spec.lean
 M=lean-check/lean/Checks/Discount/Model.lean
 R=lean-check/lean/Checks/Discount/Main.lean
@@ -197,6 +199,13 @@ case_ lake-ns-helper "claim discount_le_cap changed after approval" '
   "$tool" approve discount discount_le_cap --by Owner >/dev/null
   perl -0pi -e "s/def limit \(c : Int\) : Int := c\n/def limit (c : Int) : Int := c + 1000\n/" lean-check/lean/Lake/Extra/Limit.lean
   grep -q "c + 1000" lean-check/lean/Lake/Extra/Limit.lean'
+# ctor-idx: Lean 4.36 gives an inductive T a T.ctorIdx with @[implemented_by T.ctorIdx._impl]; a derived DecidableEq
+# reaches it. That pair, exactly as Lean generates it, is not a finding (commit 41a969c); the implemented-by case above
+# shows that any other implemented_by still is.
+case_ ctor-idx "check: everything holds" '
+  perl -0pi -e "s/def discountCents/inductive Tier where\n  | low\n  | high\n  deriving DecidableEq\n\ndef discountCents/; s/(    if priceCents ≤ 0)/    if Tier.high = Tier.low then 0 else\n\$1/" $M
+  perl -0pi -e "s/  unfold discountCents\n  dsimp only\n/  unfold discountCents\n  dsimp only\n  rw [if_neg (by decide : ¬ Tier.high = Tier.low)]\n/g" $S
+  grep -q "Tier.high = Tier.low then" $M && [ "$(grep -c if_neg $S)" -eq 2 ]' 0
 drain
 [ "$failed" -eq 0 ] || { echo FAIL >&2; exit 1; }
 echo PASS

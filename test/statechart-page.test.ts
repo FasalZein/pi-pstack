@@ -297,6 +297,14 @@ describe("chart.json obeys statechart/page@1 for generated charts", () => {
   }, 120_000);
 });
 
+
+// The model checker comes from the setup, never from a download: JAVA (an everystate-java, pinned by the repository or
+// by Nix) and TLA2TOOLS must be set, as statechart itself requires.
+const checkerEnv = (): NodeJS.ProcessEnv => {
+  if (!process.env.JAVA || !process.env.TLA2TOOLS)
+    throw new Error("Set JAVA (everystate-java, pinned by Nix) and TLA2TOOLS to run the checker tests.");
+  return process.env;
+};
 const run = (args: string[], env: NodeJS.ProcessEnv) =>
   new Promise<number | null>((done, fail) => {
     const child = spawn(launcher, args, { env, stdio: "ignore" });
@@ -306,7 +314,7 @@ const run = (args: string[], env: NodeJS.ProcessEnv) =>
 
 // Differential: the real checker on small specs; chart.json against report.md and chart.mmd.
 describe("chart.json agrees with report.md and chart.mmd from the real checker", () => {
-  const { TLA2TOOLS: _jar, JAVA: _java, EVERYSTATE_BINARY: _binary, ...env } = process.env;
+  const { EVERYSTATE_BINARY: _binary, ...env } = checkerEnv();
   // One real checker run per test, each within its own limit.
   for (const name of ["Login", "LoginParallel", "MediaPlayerProps"])
     describe(name, () => {
@@ -377,11 +385,11 @@ describe("a page that cannot be built leaves the report as it was", () => {
     const tmp = mkdtempSync(join(tmpdir(), "statechart-nopele-"));
     try {
       const dir = join(corpus, "Login");
-      const { TLA2TOOLS: _jar, JAVA: _java, EVERYSTATE_BINARY: _binary, ...env } = process.env;
+      const { EVERYSTATE_BINARY: _binary, ...env } = checkerEnv();
       const r = await runCaught([join(dir, "Login.tla"), "--view", join(dir, "view.mjs"), "--out", join(tmp, "out")], {
         ...env,
         STATECHART_CACHE: join(tmp, "cache"),
-        // An npm with no network, ahead of the real one on PATH; npx (everystate) does not run npm.
+        // An npm with no network, ahead of the real one on PATH; the checker does not run npm.
         PATH: `${offline(tmp)}:${env.PATH}`,
       });
       expect({ status: r.status, stderr: r.stderr }).toMatchObject({ status: 0 });
@@ -400,7 +408,7 @@ describe("a page that cannot be built leaves the report as it was", () => {
     const tmp = mkdtempSync(join(tmpdir(), "statechart-noopen-"));
     try {
       const dir = join(corpus, "Login");
-      const { TLA2TOOLS: _jar, JAVA: _java, EVERYSTATE_BINARY: _binary, ...env } = process.env;
+      const { EVERYSTATE_BINARY: _binary, ...env } = checkerEnv();
       const r = await runCaught([join(dir, "Login.tla"), "--view", join(dir, "view.mjs"), "--out", join(tmp, "out"), "--open"], {
         ...env,
         STATECHART_CACHE: join(tmp, "cache"),
@@ -444,7 +452,7 @@ describe("no chart, no page", () => {
     try {
       writeFileSync(join(tmp, "Big.tla"), "---- MODULE Big ----\nEXTENDS Naturals\nVARIABLE n\nInit == n = 0\nNext == n' = (n + 1) % 600\nSpec == Init /\\ [][Next]_n\nSmall == n < 600\n====\n");
       writeFileSync(join(tmp, "Big.cfg"), "SPECIFICATION Spec\nINVARIANT Small\n");
-      const { TLA2TOOLS: _jar, JAVA: _java, EVERYSTATE_BINARY: _binary, ...env } = process.env;
+      const { EVERYSTATE_BINARY: _binary, ...env } = checkerEnv();
       // An npm with no network: the run must not need Pele at all.
       const r = await runCaught([join(tmp, "Big.tla"), "--out", join(tmp, "out")], { ...env, STATECHART_CACHE: join(tmp, "cache"), PATH: `${offline(tmp)}:${env.PATH}` });
       expect({ status: r.status, stderr: r.stderr }).toEqual({ status: 0, stderr: "" });
