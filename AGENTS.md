@@ -2,7 +2,7 @@
 
 Skills for the pi coding agent: upstream pstack, imported by `scripts/sync.ts`, and this repository's own skills under `local/`.
 
-- `skills/` is generated. Edit under `local/` or `sync/manifest.json`, then run `bun scripts/sync.ts`. The rules are in `SYNCING.md`.
+- `skills/` is generated from the pinned sources in `vendor/<source>/`. Edit under `local/` or `sync/manifest.json`, then run `bun scripts/sync.ts`. The rules are in `SYNCING.md`.
 - This repository is public. Keep every private project name, user name and home path out of code, tests, fixtures and commit messages. Before a push, run gitleaks on the commits to push and search their added lines for such names.
 - Run `bun run check` before handoff, and `e2e/statechart-page.sh <folder for screenshots>` too after a change to the chart page. Join the check and the land or push that follows it with `&&`, never `;`, and put no pipe after the check.
 - After a change to `local/skills/lean-check/`, run `e2e/lean-check.sh` too, with Lean `v4.36.0` first on `PATH`.

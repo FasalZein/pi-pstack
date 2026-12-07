@@ -6,7 +6,8 @@ import { runSync, type Manifest } from "../scripts/sync.ts";
 
 const root = resolve(import.meta.dir, "..");
 const manifest: Manifest = JSON.parse(readFileSync(join(root, "sync/manifest.json"), "utf8"));
-const vendorDir = join(root, "vendor", manifest.upstream.path);
+const pstack = manifest.sources.pstack;
+const vendorDir = join(root, "vendor", "pstack");
 const skillsDir = join(root, "skills");
 const localDir = join(root, "local");
 
@@ -79,15 +80,30 @@ const files = (dir: string) =>
 
 describe("manifest", () => {
   test("pins cursor/plugins pstack at the agreed commit", () => {
-    expect(manifest.upstream).toEqual({ repo: "https://github.com/cursor/plugins", path: "pstack", commit: PINNED_COMMIT });
+    const { files: _, ...pin } = pstack;
+    expect(pin).toEqual({ repo: "https://github.com/cursor/plugins", path: "pstack", commit: PINNED_COMMIT });
+  });
+
+  // Owner decision 2026-12-07: edxeth/formal-verification-suite v0.1.0 is vendored now and becomes the base of the
+  // verification skills in the next slice; until then every file is omitted, so it ships nothing.
+  test("pins formal-verification-suite at v0.1.0 with its LICENSE, and ships none of it yet", () => {
+    const { files, ...pin } = manifest.sources["formal-verification-suite"];
+    expect(pin).toEqual({ repo: "https://github.com/edxeth/formal-verification-suite", path: "", commit: "aceb8a2ab8d4d116ab89cf85032c6ebc35ebd2f6" });
+    expect(Object.keys(manifest.sources).sort()).toEqual(["formal-verification-suite", "pstack"]);
+    expect(files.LICENSE?.action).toBe("omit");
+    expect(readFileSync(join(root, "vendor/formal-verification-suite/LICENSE"), "utf8")).toStartWith("MIT License");
+    for (const [path, entry] of Object.entries(files)) {
+      expect(entry.action, path).toBe("omit");
+      expect(entry.action === "omit" && entry.reason, path).toContain("base switch");
+    }
   });
 
   test("committed skills/ equals a fresh fail-closed import of vendor/", () => {
-    expect(() => runSync({ vendorDir, localDir, outDir: skillsDir, manifest, mode: "check" })).not.toThrow();
+    expect(() => runSync({ vendorRoot: join(root, "vendor"), localDir, outDir: skillsDir, manifest, mode: "check" })).not.toThrow();
   });
 
   test("every transform records an expected blob and positive occurrence counts", () => {
-    for (const [path, entry] of Object.entries(manifest.files)) {
+    for (const [path, entry] of Object.values(manifest.sources).flatMap((s) => Object.entries(s.files))) {
       expect(entry.blob, path).toMatch(/^[0-9a-f]{40}$/);
       if (entry.action === "transform") {
         expect(entry.edits.length, path).toBeGreaterThan(0);
@@ -139,16 +155,16 @@ describe("shipped skills", () => {
         const rel = file.slice(skillsDir.length + 1);
         if (existsSync(join(localDir, "skills", rel))) {
           // Repository-owned file: the import copies it from local/; the drift check above covers its bytes.
-          expect(manifest.files[`skills/${rel}`], rel).toBeUndefined();
+          expect(pstack.files[`skills/${rel}`], rel).toBeUndefined();
           continue;
         }
         if (rel in TRANSFORMED) {
-          const entry = manifest.files[TRANSFORMED[rel]];
+          const entry = pstack.files[TRANSFORMED[rel]];
           expect(entry?.action, rel).toBe("transform");
           expect(("to" in entry && entry.to) || TRANSFORMED[rel], rel).toBe(`skills/${rel}`);
           continue;
         }
-        expect(manifest.files[`skills/${rel}`]?.action, rel).toBe("copy");
+        expect(pstack.files[`skills/${rel}`]?.action, rel).toBe("copy");
         expect(readFileSync(file).equals(readFileSync(join(vendorDir, "skills", rel))), rel).toBe(true);
       }
     }

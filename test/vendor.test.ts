@@ -14,7 +14,7 @@ test("vendor script fetches both pins, replaces stale files, and prints upstream
   writeFileSync(join(root, "vendor/pstack/stale.md"), "stale\n");
   const pin = "a".repeat(40);
   const next = "b".repeat(40);
-  writeFileSync(join(root, "sync/manifest.json"), JSON.stringify({ upstream: { commit: pin } }));
+  writeFileSync(join(root, "sync/manifest.json"), JSON.stringify({ sources: { pstack: { repo: "https://example.invalid/plugins", path: "pstack", commit: pin } } }));
   const script = join(root, "scripts/vendor.sh");
   copyFileSync(join(import.meta.dir, "../scripts/vendor.sh"), script);
   const command = (name: string, source: string) => writeFileSync(join(bin, name), `#!/usr/bin/env bash\n${source}\n`, { mode: 0o755 });
@@ -30,7 +30,7 @@ printf 'new\\n' > "$3/pstack/skills/a/SKILL.md"`);
 mkdir -p "$4"
 cp -R "$3"/. "$4"/`);
   const log = join(root, "git.log");
-  const result = spawnSync("bash", [script, next], {
+  const result = spawnSync("bash", [script, "pstack", next], {
     encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, VENDOR_GIT_LOG: log },
   });
   expect(result.status, result.stderr).toBe(0);

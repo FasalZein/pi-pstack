@@ -1,6 +1,6 @@
-// Deterministic importer: vendor/pstack (pinned upstream snapshot) -> skills/.
-// Every upstream file has exactly one manifest entry: copy, transform, or omit.
-// Any mismatch (inventory, blob, anchor count) aborts before output is touched.
+// Deterministic importer: vendor/<source> (one pinned upstream snapshot per manifest source) -> skills/.
+// Every vendored file has exactly one manifest entry in its source: copy, transform, or omit.
+// Any mismatch (sources, inventory, blob, anchor count, targets) aborts before output is touched.
 // Usage: bun scripts/sync.ts [--check]
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -12,15 +12,20 @@ export type Edit = { find: string; replace: string; count: number };
 export type Entry =
   | { action: "copy"; blob: string; to?: string }
   | { action: "transform"; blob: string; edits: [Edit, ...Edit[]]; to?: string }
-  | { action: "omit"; blob: string; reason: string };
+  | { action: "omit"; blob: string; reason: string; replacedByLocal?: true };
 
-export type Manifest = {
-  upstream: { repo: string; path: string; commit: string };
-  files: Record<string, Entry>;
-};
+/**
+ * One pinned upstream. `path` is the folder of the upstream repository that is vendored ("" for the whole repository);
+ * `vendor/<source name>/` holds an exact copy of it at `commit`, and `files` has one entry per vendored file.
+ */
+export type Source = { repo: string; path: string; commit: string; files: Record<string, Entry> };
+
+/** Sources by name. The name is the folder under vendor/. */
+export type Manifest = { sources: Record<string, Source> };
 
 export type SyncOptions = {
-  vendorDir: string;
+  /** The folder that holds one folder per source (`vendor/`). */
+  vendorRoot: string;
   /** Repository-owned files with the vendor layout (`skills/<name>/...`), shipped unchanged next to the upstream files. */
   localDir?: string;
   outDir: string;
@@ -94,11 +99,11 @@ function applyEdits(path: string, text: string, edits: Edit[]): string {
 }
 
 /** A `to` target must be one canonical relative path, so it cannot leave the output tree or alias another target. */
-function checkedTarget(path: string, entry: Entry): string {
+function checkedTarget(path: string, entry: Entry, label: string): string {
   if (!("to" in entry)) return path;
   const to: unknown = entry.to;
   if (typeof to !== "string" || posix.normalize(to) !== to || to.split("/").some((s) => s === "" || s === "." || s === "..")) {
-    throw new Error(`${path}: \`to\` must be a canonical relative path, found ${JSON.stringify(to)}`);
+    throw new Error(`${label}: \`to\` must be a canonical relative path, found ${JSON.stringify(to)}`);
   }
   return to;
 }
@@ -120,15 +125,51 @@ function requireDistinctTargets(targets: [target: string, source: string][]): vo
   }
 }
 
-function checkedInventory(vendorDir: string, manifest: Manifest): string[] {
+const SOURCE_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const COMMIT = /^[0-9a-f]{40}$/;
+
+/** The manifest sources and the folders under vendorRoot must match one to one; each source must be well formed. */
+function checkedSources(vendorRoot: string, manifest: Manifest): string[] {
+  const sources: unknown = (manifest as { sources?: unknown }).sources;
+  if (typeof sources !== "object" || sources === null || Array.isArray(sources)) throw new Error("manifest: `sources` must be an object of named sources");
+  const names = Object.keys(sources).sort();
+  if (names.length === 0) throw new Error("manifest: no source");
+  const folded = new Set<string>();
+  for (const name of names) {
+    if (!SOURCE_NAME.test(name)) throw new Error(`source ${JSON.stringify(name)}: a source name is lowercase letters, digits and single dashes`);
+    if (folded.has(name.toLowerCase())) throw new Error(`source ${name}: two sources share one vendor folder`);
+    folded.add(name.toLowerCase());
+    const { repo, path, commit, files } = manifest.sources[name];
+    if (typeof repo !== "string" || repo === "") throw new Error(`source ${name}: \`repo\` must be set`);
+    if (typeof path !== "string" || (path !== "" && (posix.normalize(path) !== path || path.split("/").some((s) => s === "" || s === "." || s === ".."))))
+      throw new Error(`source ${name}: \`path\` must be "" or a canonical relative path`);
+    if (typeof commit !== "string" || !COMMIT.test(commit)) throw new Error(`source ${name}: \`commit\` must be a full 40-character commit id`);
+    if (typeof files !== "object" || files === null || Array.isArray(files)) throw new Error(`source ${name}: \`files\` must be an object`);
+  }
+  const present = existsSync(vendorRoot) ? readdirSync(vendorRoot).sort() : [];
+  const stray = present.filter((d) => !names.includes(d));
+  const absent = names.filter((n) => !present.includes(n) || !statSync(join(vendorRoot, n)).isDirectory());
+  if (stray.length || absent.length) {
+    throw new Error(
+      [
+        "source mismatch between vendor/ and manifest",
+        ...stray.map((d) => `  not a manifest source: vendor/${d}`),
+        ...absent.map((n) => `  no vendored folder: vendor/${n}`),
+      ].join("\n"),
+    );
+  }
+  return names;
+}
+
+function checkedInventory(name: string, vendorDir: string, source: Source): string[] {
   const upstream = listFiles(vendorDir);
-  const listed = Object.keys(manifest.files).sort();
-  const unlisted = upstream.filter((p) => !(p in manifest.files));
+  const listed = Object.keys(source.files).sort();
+  const unlisted = upstream.filter((p) => !Object.hasOwn(source.files, p));
   const missing = listed.filter((p) => !upstream.includes(p));
   if (unlisted.length || missing.length) {
     throw new Error(
       [
-        "inventory mismatch between vendor and manifest",
+        `inventory mismatch between vendor/${name} and manifest source ${name}`,
         ...unlisted.map((p) => `  not in manifest: ${p}`),
         ...missing.map((p) => `  missing upstream: ${p}`),
       ].join("\n"),
@@ -137,39 +178,62 @@ function checkedInventory(vendorDir: string, manifest: Manifest): string[] {
   return listed;
 }
 
-/** Builds the shipped tree in memory: relative output path -> bytes. Throws on any mismatch. */
-export function buildOutput(vendorDir: string, manifest: Manifest, localDir?: string): Map<string, OutputFile> {
-  const listed = checkedInventory(vendorDir, manifest);
+type Omitted = { label: string; replacedByLocal: boolean };
+
+/**
+ * Builds the shipped tree in memory: relative output path -> bytes. Throws on any mismatch. Each source gets the same
+ * checks (inventory, blob, exact anchors, targets under skills/); shipped targets must be distinct across all sources
+ * and local/.
+ */
+export function buildOutput(vendorRoot: string, manifest: Manifest, localDir?: string): Map<string, OutputFile> {
   const out = new Map<string, OutputFile>();
   const targets: [string, string][] = [];
-  const omitted = new Set<string>();
-  for (const path of listed) {
-    const entry = manifest.files[path];
-    const bytes = readFileSync(join(vendorDir, path));
-    const actual = gitBlobSha(bytes);
-    if (actual !== entry.blob) throw new Error(`blob mismatch for ${path}: expected ${entry.blob}, found ${actual}`);
-    if (entry.action === "omit") {
-      omitted.add(path.toLowerCase());
-      continue;
+  // Omitted upstream paths of every source, case-folded: upstream path -> the omitting entries.
+  const omitted = new Map<string, Omitted[]>();
+  for (const name of checkedSources(vendorRoot, manifest)) {
+    const source = manifest.sources[name];
+    const vendorDir = join(vendorRoot, name);
+    for (const path of checkedInventory(name, vendorDir, source)) {
+      const label = `${name}:${path}`;
+      const entry = source.files[path];
+      const bytes = readFileSync(join(vendorDir, path));
+      const actual = gitBlobSha(bytes);
+      if (actual !== entry.blob) throw new Error(`blob mismatch for ${label}: expected ${entry.blob}, found ${actual}`);
+      if ("replacedByLocal" in entry && (entry.action !== "omit" || entry.replacedByLocal !== true))
+        throw new Error(`${label}: \`replacedByLocal\` is only \`true\`, and only on an omit entry`);
+      if (entry.action === "omit") {
+        const key = path.toLowerCase();
+        omitted.set(key, [...(omitted.get(key) ?? []), { label, replacedByLocal: entry.replacedByLocal === true }]);
+        continue;
+      }
+      const shippedPath = checkedTarget(path, entry, label);
+      if (!shippedPath.startsWith(SHIPPED_PREFIX)) throw new Error(`${label} -> ${shippedPath}: only files under ${SHIPPED_PREFIX} can ship`);
+      const target = shippedPath.slice(SHIPPED_PREFIX.length);
+      targets.push([target, label]);
+      out.set(target, {
+        bytes: entry.action === "copy" ? bytes : Buffer.from(applyEdits(label, bytes.toString("utf8"), entry.edits)),
+        executable: isExecutable(join(vendorDir, path)),
+      });
     }
-    const shippedPath = checkedTarget(path, entry);
-    if (!shippedPath.startsWith(SHIPPED_PREFIX)) throw new Error(`${shippedPath}: only files under ${SHIPPED_PREFIX} can ship`);
-    const target = shippedPath.slice(SHIPPED_PREFIX.length);
-    targets.push([target, path]);
-    out.set(target, {
-      bytes: entry.action === "copy" ? bytes : Buffer.from(applyEdits(path, bytes.toString("utf8"), entry.edits)),
-      executable: isExecutable(join(vendorDir, path)),
-    });
   }
-  // A local file adds to the upstream tree; it never replaces an upstream file (requireDistinctTargets), not even
-  // one that the manifest omits.
-  for (const path of localDir === undefined ? [] : listFiles(localDir, { label: "local" })) {
+  // A local file adds to the upstream tree; it never replaces a shipped upstream file (requireDistinctTargets), and it
+  // replaces an omitted one only where that omit entry says `replacedByLocal: true`.
+  const local = localDir === undefined ? [] : listFiles(localDir, { label: "local" });
+  for (const path of local) {
     if (!path.startsWith(SHIPPED_PREFIX)) throw new Error(`local/${path}: only files under ${SHIPPED_PREFIX} can ship`);
-    if (omitted.has(path.toLowerCase())) throw new Error(`local/${path}: ${path} is an upstream file that the manifest omits; a local file cannot ship in its place`);
+    const blocking = (omitted.get(path.toLowerCase()) ?? []).filter((o) => !o.replacedByLocal);
+    if (blocking.length)
+      throw new Error(`local/${path}: ${path} is an upstream file that the manifest omits (${blocking.map((o) => o.label).join(", ")}); a local file cannot ship in its place unless that entry sets replacedByLocal`);
     const target = path.slice(SHIPPED_PREFIX.length);
     targets.push([target, `local/${path}`]);
     out.set(target, { bytes: readFileSync(join(localDir!, path)), executable: isExecutable(join(localDir!, path)) });
   }
+  // A `replacedByLocal` flag with no local file under that exact path is stale: refuse it.
+  const localSet = new Set(local);
+  for (const name of Object.keys(manifest.sources))
+    for (const [path, entry] of Object.entries(manifest.sources[name].files))
+      if (entry.action === "omit" && entry.replacedByLocal === true && !localSet.has(path))
+        throw new Error(`${name}:${path}: replacedByLocal is set but local/${path} does not exist`);
   requireDistinctTargets(targets);
   return out;
 }
@@ -193,8 +257,8 @@ function checkOutput(outDir: string, out: Map<string, OutputFile>): void {
   }
 }
 
-export function runSync({ vendorDir, localDir, outDir, manifest, mode }: SyncOptions): void {
-  const out = buildOutput(vendorDir, manifest, localDir);
+export function runSync({ vendorRoot, localDir, outDir, manifest, mode }: SyncOptions): void {
+  const out = buildOutput(vendorRoot, manifest, localDir);
   if (mode === "check") return checkOutput(outDir, out);
 
   // Validation runs in buildOutput, so an import error leaves outDir untouched.
@@ -216,6 +280,7 @@ if (import.meta.main) {
   const root = resolve(import.meta.dir, "..");
   const manifest: Manifest = JSON.parse(readFileSync(join(root, "sync/manifest.json"), "utf8"));
   const mode = process.argv.includes("--check") ? "check" : "write";
-  runSync({ vendorDir: join(root, "vendor", manifest.upstream.path), localDir: join(root, "local"), outDir: join(root, "skills"), manifest, mode });
-  console.log(`${mode === "check" ? "checked" : "wrote"} skills/ from ${manifest.upstream.repo}@${manifest.upstream.commit}`);
+  runSync({ vendorRoot: join(root, "vendor"), localDir: join(root, "local"), outDir: join(root, "skills"), manifest, mode });
+  const pins = Object.entries(manifest.sources).map(([name, s]) => `${name} (${s.repo}@${s.commit})`);
+  console.log(`${mode === "check" ? "checked" : "wrote"} skills/ from ${pins.join(", ")}`);
 }
