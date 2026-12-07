@@ -207,13 +207,22 @@ describe("shipped skills", () => {
     expect(hits).toEqual([]);
   });
 
-  // Owner decision 2026-12-07: no Java runs. A TLA+ check that only Java TLC can run is blocked and reported.
-  test("never tell the agent to keep, install or run Java TLC", () => {
+  // Owner decision 2026-12-07: no Java runs. A TLA+ check on Java TLC moves to everystate before its first run (step 2),
+  // so every later step that reruns or breaks a check (5, 6) runs everystate; one that everystate cannot run is blocked.
+  test("move a Java TLC check to everystate before the first run, and never tell the agent to keep, install or run Java", () => {
     const text = readFileSync(join(skillsDir, "maintain-formal-verification-skill/SKILL.md"), "utf8");
-    expect(text).not.toMatch(/keep Java TLC/i);
-    expect(text).toContain("Install and run no Java");
-    expect(text).toContain("install and run no Java, record it as not run");
-    expect(text).toContain("When everystate cannot run the model, mark that check blocked and report why.");
+    const steps = [...text.matchAll(/^(\d)\. \*\*([^*]+)\*\*([\s\S]*?)(?=^\d\. \*\*|^## )/gm)].map((m) => ({ n: Number(m[1]), title: m[2], body: m[3] }));
+    expect(steps.map((s) => s.n)).toEqual([1, 2, 3, 4, 5, 6]);
+    // The first step that runs a check is the one that moves it to everystate.
+    const firstRun = steps.find((s) => /\b(run|rerun)\b[^.]*\bcheck|Run each check/i.test(s.title + s.body))!;
+    expect(firstRun.n).toBe(2);
+    expect(firstRun.body).toMatch(/Java TLC[^.]*: install and run no Java\. Move its command to everystate at a pinned version now/);
+    expect(firstRun.body).toContain("When everystate cannot run the model, mark the check blocked, report why, and leave it out of steps 3 to 6.");
+    // No later step mentions Java or TLC at all, so none can need them.
+    for (const s of steps.filter((s) => s.n > firstRun.n)) expect(`${s.n}: ${s.body}`).not.toMatch(/Java|TLC/);
+    // Outside the sentence that forbids it, nothing tells the agent to keep, install or run Java.
+    const sentences = text.split(/(?<=\.)\s+/).filter((s) => !/install and run no Java/i.test(s));
+    expect(sentences.filter((s) => /\b(run|install|keep|use)\b[^.]*\bJava\b|\bJava\b[^.]*\b(run|install|keep)\b/i.test(s))).toEqual([]);
   });
 
   test("keep lean-check asked-only", () => {
