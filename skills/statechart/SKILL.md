@@ -14,7 +14,7 @@ Draw how a TLA+ system moves between states or how a Lean 4 proof works, in the 
 
 ### TLA+ models
 
-Work in a scratch folder outside the repo, write a TLA+ spec and its config, and run the command below. Run a model that a repo keeps where it lives, with `--out` outside the repo: `JAVA` names the model checker pinned by the repository or by Nix, and the check downloads nothing. The command writes nothing beside the spec when `--out` is elsewhere.
+Work in a scratch folder outside the repo, write a TLA+ spec and its config, and run the command below. Run a model that a repo keeps where it lives, with `--out` outside the repo: `JAVA` names the model checker, and the check downloads nothing. The Nix `everystate-java` is that everystate itself: it runs the version Nix pins and ignores any everystate version the repository pins. When the repository pins one, compare `everystate --version` with that pin before you report a verdict as the one the repository's own check gives. The command writes nothing beside the spec when `--out` is elsewhere.
 
 ```sh
 <skill dir>/scripts/statechart SPEC.tla [--config FILE] [--view FILE] [--out DIR] [--open]
