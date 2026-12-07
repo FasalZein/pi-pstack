@@ -975,6 +975,7 @@ describe("check (end to end with stand-ins)", () => {
     expect(p.run("check")).toMatchObject({ code: 2, out: expect.stringContaining("names v4.36.0") });
   });
 
+  // pi-pstack: added begin
   // pi-pstack: no per-repository pin is demanded. Without lean-check/lean/lean-toolchain, the lean and lake on PATH run
   // when they are the supported version; another version, or no Lean on PATH, is still exit 2.
   test("without a lean-toolchain file, the Lean on PATH runs when it is v4.36.0, and any other or none is exit 2", SPAWNS, () => {
@@ -994,6 +995,7 @@ describe("check (end to end with stand-ins)", () => {
     const r = spawnSync(join(p.base, "skills/lean-check/scripts/lean-check"), ["statements", "f"], { cwd: p.dir, encoding: "utf8", env: { ...process.env, PATH: `${only}:/usr/bin:/bin`, XDG_CACHE_HOME: join(p.base, "cache") } });
     expect({ code: r.status, out: r.stdout + r.stderr }).toMatchObject({ code: 2, out: expect.stringContaining("find Lean: lean is not on PATH (lean-check runs Lean v4.36.0") });
   });
+  // pi-pstack: added end
 
   // Fable review F3: two theorems of the spec with one short name showed one verdict (a sorry one as clean).
   test("two theorems of the spec with the same short name are refused with exit 2 (audit folders are keyed by short name)", SPAWNS, () => {
