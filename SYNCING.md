@@ -20,12 +20,13 @@
   - `statechart`: the page hooks (`--open` in `SKILL.md` and `scripts/statechart.ts`, the view's `rules` export in `scripts/ir.ts` and `scripts/frontends/view.ts`, the page parts in `scripts/pipeline.ts` and `scripts/worker.ts`, label escaping in `scripts/backends/mermaid.ts`, the Pele notes in `references/render.md`: Pele only from `STATECHART_PELE`, never installed); `Readonly<Record<…>>` respelled in `scripts/lean/ir.ts`, `scripts/lean/toolchain.ts` and `scripts/lean/backends/mermaid.ts` for the shipped-text check; in `scripts/lean/run.ts` a failing `lean` on PATH stops with its stderr, and the mise install of Lean is cut, with the release download it used in `scripts/lean/toolchain.ts` (a check downloads nothing); `SKILL.md` says that the Nix `everystate-java` runs the version Nix pins and ignores a repository pin, and names the Lean pinned by the repository or by Nix.
   - `create-formal-verification-skill`: everystate pinned by the repository or by Nix (and a note that `statechart` runs the Nix version, so compare it with a repository pin), a check downloads nothing and a missing setup is exit 2, and `.pi/skills/<name>/` as a place for the generated skill.
   - `lean-check`: asked-only (`disable-model-invocation: true` and the description), Lean from PATH pinned by the repository or by Nix instead of elan, and with no `lean-check/lean/lean-toolchain` the Lean on PATH runs when it is the supported version (`SKILL.md`, `requireLean` in `scripts/lean-check.ts`), and the `T.ctorIdx` exception (`scripts/Inspect.lean`, `SKILL.md`, `references/layout.md`).
-- `skills/` is generated. Do not edit it by hand. A shipped file is executable (mode 755) when its vendored file is executable, otherwise 644; `--check` reports a different mode as drift.
+- `skills/` is generated. Do not edit it by hand. A shipped file is executable (mode 755) when its vendored file is executable, otherwise 644, and every folder is 755; `--check` reports a different mode as drift, and so it does a symlink, a special file, an empty folder or a name with a backslash under `skills/`.
 
 ## Commands
 
 - `bun scripts/sync.ts` regenerates `skills/` from every `vendor/<source>/`, `local/` and the manifest.
 - `bun scripts/sync.ts --check` fails when `skills/` differs from a fresh import.
+- Any other argument is refused with exit 2 and writes nothing.
 - `bun test` runs the importer tests and the shipped-skill checks (`test/`). `test/sync-properties.test.ts` holds the importer's property tests, written with Hegel (`@hegeldev/hegel`, pinned exactly in `package.json`). Hegel 0.6.1 ships native engines for macOS arm64, Linux x64 and arm64 and Windows only, so these tests do not run on an Intel Mac.
 - `e2e/lean-check.sh` runs `lean-check check` on the shipped example (`skills/lean-check/references/example`) with the real Lean `v4.36.0` (on `PATH`) and the shipped statechart, breaks it in every way its cases name (each must give exit 1 with its finding), checks that the `T.ctorIdx` pair Lean generates is not a finding (exit 0), and prints PASS. It keeps lean-check's audit store in its temporary folder. `bun run check` does not run it: run it after any change to the lean-check entries of the manifest or a bump of formal-verification-suite.
 - The page tests in `test/statechart-page.test.ts` and `e2e/statechart-page.sh` need `STATECHART_PELE` set to the pele 1.9.0 folder (Nix sets it on the owner's machine; `nix build <nix-platform>#pele --no-link --print-out-paths` prints it).
@@ -33,17 +34,19 @@
 
 ## What fails the import
 
-The importer stops before it writes anything when:
+The importer stops before it writes anything when (a write that fails while staging also leaves `skills/` as it was and removes its stage folder):
 
 - the manifest has no source, a source name is not lowercase letters, digits and single dashes, a `commit` is not a full 40-character id, or a `path` is not `""` or canonical;
 - a folder under `vendor/` is not a source, or a source has no folder (source mismatch);
 - a file in `vendor/<source>/` has no entry in that source, or an entry has no file (inventory mismatch);
+- an entry under `vendor/` is a symlink, a special file or a name with a backslash, or `vendor/<source>` itself is a symlink;
+- an entry is malformed: not an object, an unknown `action`, a field that does not belong to its action (a misspelt key included), an omit with no `reason`, a `transform` with no edits, or an edit whose `find` or `replace` is not a string;
 - a vendored file's blob id differs from the manifest `blob`;
 - a `transform` file is not valid UTF-8 (its bytes would change outside the edits; ship it with `copy`);
 - an edit `find` occurs a different number of times than its `count`;
 - an edit `find` is the whole file (whole-file rewrites lost behavior in aaalexliu/pstack-pi `0a6f170`; use narrow anchors);
-- a `copy` or `transform` entry ships outside `skills/` (its `to`, or its upstream path without `to`);
-- two entries ship to the same path;
+- a `copy` or `transform` entry ships outside `skills/` (its `to`, or its upstream path without `to`), or its `to` holds a backslash;
+- two entries ship to the same path, also when the paths differ only in case, in Unicode normal form (NFC against NFD) or in the final sigma;
 - a file under `local/` lies outside `local/skills/`, ships to the path of an upstream file (shipped or omitted), or is a symlink;
 - `shippedBy` is set on an entry that is not `omit`, names its own source or no source, or names a source that does not ship `skills/<path>`.
 

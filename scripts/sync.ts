@@ -58,6 +58,7 @@ export function gitBlobSha(bytes: Buffer): string {
  */
 function listTree(dir: string): { files: string[]; other: string[] } {
   if (!existsSync(dir)) return { files: [], other: [] };
+  if (!lstatSync(dir).isDirectory()) return { files: [], other: ["."] };
   const files: string[] = [];
   const other: string[] = [];
   for (const d of readdirSync(dir, { recursive: true, withFileTypes: true })) {
@@ -91,6 +92,43 @@ function countOccurrences(text: string, find: string): number {
   return n;
 }
 
+const ENTRY_KEYS: Record<Entry["action"], string[]> = {
+  copy: ["action", "blob", "to"],
+  transform: ["action", "blob", "edits", "to"],
+  omit: ["action", "blob", "reason", "shippedBy"],
+};
+const EDIT_KEYS = ["find", "replace", "count"];
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * The manifest is JSON, so its entries are checked at run time against the Entry type: a known action, the fields of
+ * that action only, a non-empty reason on an omit, and for a transform a non-empty list of edits whose find and
+ * replace are strings. A wrong shape would otherwise ship a silent copy, insert "," for a missing replace, or loop.
+ */
+function checkedEntry(label: string, raw: unknown): Entry {
+  if (!isObject(raw)) throw new Error(`${label}: an entry must be an object`);
+  const action = raw.action;
+  if (action !== "copy" && action !== "transform" && action !== "omit")
+    throw new Error(`${label}: unknown action ${JSON.stringify(action)}; use copy, transform or omit`);
+  if ("shippedBy" in raw && action !== "omit") throw new Error(`${label}: shippedBy is only allowed on an omit entry`);
+  const stray = Object.keys(raw).filter((k) => !ENTRY_KEYS[action].includes(k));
+  if (stray.length) throw new Error(`${label}: ${stray.join(", ")} does not belong to a ${action} entry`);
+  if (typeof raw.blob !== "string") throw new Error(`${label}: \`blob\` must be the git blob id of the upstream file`);
+  if (action === "omit" && (typeof raw.reason !== "string" || raw.reason.trim() === "")) throw new Error(`${label}: an omit needs a reason`);
+  if (action === "transform") {
+    const edits = raw.edits;
+    if (!Array.isArray(edits) || edits.length === 0) throw new Error(`${label}: a transform needs a non-empty list of edits; ship an unchanged file with copy`);
+    edits.forEach((edit: unknown, i) => {
+      if (!isObject(edit)) throw new Error(`${label}: edit ${i + 1} must be an object`);
+      const extra = Object.keys(edit).filter((k) => !EDIT_KEYS.includes(k));
+      if (extra.length) throw new Error(`${label}: edit ${i + 1}: ${extra.join(", ")} is not an edit field`);
+      if (typeof edit.find !== "string") throw new Error(`${label}: edit ${i + 1}: \`find\` must be a string`);
+      if (typeof edit.replace !== "string") throw new Error(`${label}: edit ${i + 1}: \`replace\` must be a string`);
+    });
+  }
+  return raw as Entry;
+}
+
 function requireExactAnchor(path: string, out: string, { find, count }: Edit): void {
   if (find.length === 0) throw new Error(`${path}: empty anchor`);
   if (!Number.isInteger(count) || count < 1) throw new Error(`${path}: anchor count must be a positive integer`);
@@ -117,17 +155,23 @@ function applyEdits(path: string, bytes: Buffer, edits: Edit[]): string {
 function checkedTarget(path: string, entry: Entry, label: string): string {
   if (!("to" in entry)) return path;
   const to: unknown = entry.to;
-  if (typeof to !== "string" || posix.normalize(to) !== to || to.split("/").some((s) => s === "" || s === "." || s === "..")) {
+  if (typeof to !== "string" || posix.normalize(to) !== to || to.split("/").some((s) => s === "" || s === "." || s === ".." || s.includes("\\"))) {
     throw new Error(`${label}: \`to\` must be a canonical relative path, found ${JSON.stringify(to)}`);
   }
   return to;
 }
 
-/** Case-folded keys catch two targets that are one file on a case-insensitive volume. */
+/**
+ * The key under which two names are one file on a case-insensitive, normalization-insensitive volume (APFS, HFS+):
+ * one Unicode normal form, lower case, and the final sigma folded with the other sigma.
+ */
+const foldName = (path: string) => path.normalize("NFD").toLowerCase().replaceAll("ς", "σ");
+
+/** Folded keys catch two targets that are one file on a case-insensitive volume. */
 function requireDistinctTargets(targets: [target: string, source: string][]): void {
   const folded = new Map<string, string>();
   for (const [target, source] of targets) {
-    const key = target.toLowerCase();
+    const key = foldName(target);
     const other = folded.get(key);
     if (other !== undefined) throw new Error(`${source}: skills/${target} already ships from ${other}`);
     folded.set(key, source);
@@ -154,7 +198,9 @@ function checkedSources(vendorRoot: string, manifest: Manifest): string[] {
     if (!SOURCE_NAME.test(name)) throw new Error(`source ${JSON.stringify(name)}: a source name is lowercase letters, digits and single dashes`);
     if (folded.has(name.toLowerCase())) throw new Error(`source ${name}: two sources share one vendor folder`);
     folded.add(name.toLowerCase());
-    const { repo, path, commit, files } = manifest.sources[name];
+    const source: unknown = manifest.sources[name];
+    if (!isObject(source)) throw new Error(`source ${name}: a source must be an object`);
+    const { repo, path, commit, files } = source;
     if (typeof repo !== "string" || repo === "") throw new Error(`source ${name}: \`repo\` must be set`);
     if (typeof path !== "string" || (path !== "" && (posix.normalize(path) !== path || path.split("/").some((s) => s === "" || s === "." || s === ".."))))
       throw new Error(`source ${name}: \`path\` must be "" or a canonical relative path`);
@@ -163,7 +209,8 @@ function checkedSources(vendorRoot: string, manifest: Manifest): string[] {
   }
   const present = existsSync(vendorRoot) ? readdirSync(vendorRoot).sort() : [];
   const stray = present.filter((d) => !names.includes(d));
-  const absent = names.filter((n) => !present.includes(n) || !statSync(join(vendorRoot, n)).isDirectory());
+  // lstat: a symlink in place of a source folder is not the vendored copy itself.
+  const absent = names.filter((n) => !present.includes(n) || !lstatSync(join(vendorRoot, n)).isDirectory());
   if (stray.length || absent.length) {
     throw new Error(
       [
@@ -216,13 +263,12 @@ export function buildOutput(vendorRoot: string, manifest: Manifest, localDir?: s
     const vendorDir = join(vendorRoot, name);
     for (const path of checkedInventory(name, vendorDir, source)) {
       const label = `${name}:${path}`;
-      const entry = source.files[path];
+      const entry = checkedEntry(label, source.files[path]);
       const bytes = readFileSync(join(vendorDir, path));
       const actual = gitBlobSha(bytes);
       if (actual !== entry.blob) throw new Error(`blob mismatch for ${label}: expected ${entry.blob}, found ${actual}`);
-      if ("shippedBy" in entry && entry.action !== "omit") throw new Error(`${label}: shippedBy is only allowed on an omit entry`);
       if (entry.action === "omit") {
-        const key = path.toLowerCase();
+        const key = foldName(path);
         omitted.set(key, [...(omitted.get(key) ?? []), label]);
         if ("shippedBy" in entry) {
           const by: unknown = entry.shippedBy;
@@ -253,7 +299,7 @@ export function buildOutput(vendorRoot: string, manifest: Manifest, localDir?: s
   const local = localDir === undefined ? [] : listInputFiles(localDir, "local");
   for (const path of local) {
     if (!path.startsWith(SHIPPED_PREFIX)) throw new Error(`local/${path}: only files under ${SHIPPED_PREFIX} can ship`);
-    const blocking = omitted.get(path.toLowerCase()) ?? [];
+    const blocking = omitted.get(foldName(path)) ?? [];
     if (blocking.length)
       throw new Error(`local/${path}: ${path} is an upstream file that the manifest omits (${blocking.join(", ")}); a local file cannot ship in its place`);
     const target = path.slice(SHIPPED_PREFIX.length);
@@ -269,7 +315,8 @@ function checkOutput(outDir: string, out: Map<string, OutputFile>): void {
   const missing = [...out.keys()].filter((p) => !existing.includes(p));
   const extra = existing.filter((p) => !out.has(p));
   const changed = existing.filter((p) => out.has(p) && !readFileSync(join(outDir, p)).equals(out.get(p)!.bytes));
-  const modeChanged = existing.filter((p) => out.has(p) && isExecutable(join(outDir, p)) !== out.get(p)!.executable);
+  // The whole permission set, not only the execute bit: a write makes 755 or 644 and nothing else.
+  const modeChanged = existing.filter((p) => out.has(p) && (statSync(join(outDir, p)).mode & 0o7777) !== (out.get(p)!.executable ? EXECUTABLE_MODE : PLAIN_MODE));
   if (missing.length || extra.length || changed.length || modeChanged.length || other.length) {
     throw new Error(
       [
@@ -293,11 +340,21 @@ export function runSync({ vendorRoot, localDir, outDir, manifest, mode }: SyncOp
   // leave outDir absent. Recover with `git checkout skills/` or re-run the import.
   mkdirSync(dirname(resolve(outDir)), { recursive: true });
   const stage = mkdtempSync(join(dirname(resolve(outDir)), ".sync-stage-"));
-  for (const [path, { bytes, executable }] of out) {
-    mkdirSync(dirname(join(stage, path)), { recursive: true });
-    writeFileSync(join(stage, path), bytes);
-    // chmod, not a writeFileSync mode option, so the umask cannot drop bits.
-    chmodSync(join(stage, path), executable ? EXECUTABLE_MODE : PLAIN_MODE);
+  try {
+    for (const [path, { bytes, executable }] of out) {
+      mkdirSync(dirname(join(stage, path)), { recursive: true });
+      writeFileSync(join(stage, path), bytes);
+      // chmod, not a writeFileSync mode option, so the umask cannot drop bits.
+      chmodSync(join(stage, path), executable ? EXECUTABLE_MODE : PLAIN_MODE);
+    }
+    // mkdtemp makes the stage 0700 and mkdir follows the umask; every shipped folder is 755.
+    chmodSync(stage, EXECUTABLE_MODE);
+    for (const d of readdirSync(stage, { recursive: true, withFileTypes: true }))
+      if (d.isDirectory()) chmodSync(join(d.parentPath, d.name), EXECUTABLE_MODE);
+  } catch (e) {
+    // A failure while staging (a name too long, a full disk) leaves outDir as it was and no stage behind.
+    rmSync(stage, { recursive: true, force: true });
+    throw e;
   }
   rmSync(outDir, { recursive: true, force: true });
   renameSync(stage, outDir);
@@ -306,7 +363,12 @@ export function runSync({ vendorRoot, localDir, outDir, manifest, mode }: SyncOp
 if (import.meta.main) {
   const root = resolve(import.meta.dir, "..");
   const manifest: Manifest = JSON.parse(readFileSync(join(root, "sync/manifest.json"), "utf8"));
-  const mode = process.argv.includes("--check") ? "check" : "write";
+  const args = process.argv.slice(2);
+  if (args.length > 1 || (args.length === 1 && args[0] !== "--check")) {
+    console.error(`usage: bun scripts/sync.ts [--check]; unknown arguments: ${args.filter((a) => a !== "--check").join(" ") || args.join(" ")}`);
+    process.exit(2);
+  }
+  const mode = args.length ? "check" : "write";
   runSync({ vendorRoot: join(root, "vendor"), localDir: join(root, "local"), outDir: join(root, "skills"), manifest, mode });
   const pins = Object.entries(manifest.sources).map(([name, s]) => `${name} (${s.repo}@${s.commit})`);
   console.log(`${mode === "check" ? "checked" : "wrote"} skills/ from ${pins.join(", ")}`);
