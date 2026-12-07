@@ -10,7 +10,7 @@ import {
   statementHash, type Target,
 } from "./core.ts";
 
-const LEAN_VERSION = "4.34.1";
+const LEAN_VERSION = "4.36.0";
 const SHOWN_DIFFERENCES = 5;
 const root = process.cwd();
 const leanDir = join(root, "lean-check", "lean");

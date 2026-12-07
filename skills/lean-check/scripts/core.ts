@@ -359,5 +359,5 @@ ${arms}
 `;
 }
 
-/** Lean's version line names exactly 4.34.1 (not 4.34.10, not 4.34.1-rc1). */
-export const isLeanVersion = (versionOutput: string) => /\bversion 4\.34\.1(?![0-9.\-])/.test(versionOutput);
+/** Lean's version line names exactly 4.36.0 (not 4.36.00, not 4.36.0-rc1). */
+export const isLeanVersion = (versionOutput: string) => /\bversion 4\.36\.0(?![0-9.\-])/.test(versionOutput);

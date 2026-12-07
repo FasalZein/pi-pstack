@@ -203,6 +203,16 @@ async function resolveToolchain(input: {
     env: process.env,
     signal: input.signal,
   });
+  // A lean on PATH that exists but fails (for example a dyld error) stops here with its stderr: only a missing lean
+  // moves on to mise, so a broken toolchain is never reported as "Cannot find Lean".
+  if (probe.error && (probe.error as NodeJS.ErrnoException).code !== "ENOENT") {
+    throw new Error(`Lean on PATH failed \`lean --version\`: ${probe.error.message}`);
+  }
+  if (!probe.error && probe.status !== 0) {
+    throw new Error(
+      `Lean on PATH failed \`lean --version\` (exit ${probe.status ?? probe.signal}): ${probe.stderr.trim()}`,
+    );
+  }
   if (probe.status === 0 && !probe.error) {
     const found = parseLeanVersionOutput(probe.stdout);
     if (found !== wanted) {

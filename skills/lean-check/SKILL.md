@@ -12,7 +12,7 @@ Tie one small pure function to a Lean model and a few proved claims, so that the
 
 ## Before you start
 
-- Lean `v4.34.1` only: `lean --version` and `lake --version` on PATH must both name exactly 4.34.1. When either is missing or another version, stop and tell the owner: "lean-check needs Lean v4.34.1 on PATH (lean and lake)". Installing it is the owner's decision.
+- Lean `v4.36.0` only: `lean --version` and `lake --version` on PATH must both name exactly 4.36.0. When either is missing or another version, stop and tell the owner: "lean-check needs Lean v4.36.0 on PATH (lean and lake)". Installing it is the owner's decision.
 - The `statechart` skill must sit beside this one (`<skills>/statechart`): `audit` runs its Lean mode.
 
 ## Steps
