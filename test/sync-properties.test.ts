@@ -650,6 +650,26 @@ describe("blind property list (Hegel)", () => {
       expect(readFileSync(join(s.outDir, "a/x.md"), "utf8")).toBe(theirs);
     }), CASES), LONG);
 
+  // SYNCING.md: the import fails when a local file "ships to the path of an upstream file (shipped or omitted)"; a
+  // copy or transform that moves its file with `to` leaves that upstream path to no one, and a local file there would
+  // stand in for the upstream file. The original path is matched case-folded, as P30 matches targets.
+  test("P45 a local file at the original path of an upstream file moved with `to` is refused, by write and check", () =>
+    hegel.test(cleaned((tc) => {
+      const action = tc.draw(gs.sampledFrom(["copy", "transform"] as const), "action");
+      const [path, localPath] = tc.draw(gs.sampledFrom([
+        ["skills/a/x.md", "skills/a/x.md"], ["skills/a/x.md", "skills/A/X.md"], ["skills/k\u00e9/x.md", "skills/ke\u0301/x.md"], ["skills/a/b/c.md", "skills/a/b/c.md"],
+      ] as const), "paths");
+      const to = tc.draw(gs.sampledFrom(["skills/a/x-moved.md", "skills/z/x.md", "skills/a/b/c/d.md"]), "to");
+      const theirs = "up " + tc.draw(lower(8), "theirs");
+      const mine = tc.draw(lower(8), "mine");
+      const entry = action === "copy" ? { ...copyOf(theirs), to } : { action, blob: blob(theirs), to, edits: [{ find: "up", replace: "UP", count: 1 }] };
+      const s = fixture({ src0: { [path]: { body: theirs, entry } } }, { [localPath]: { body: mine } });
+      const mode = tc.draw(gs.sampledFrom(["write", "check"] as const), "mode");
+      const before = tree(s.outDir);
+      expect(() => sync(s, mode)).toThrow(/is the original path of src0:.*, which the manifest moves to .*; a local file cannot ship in its place/);
+      expect(tree(s.outDir)).toEqual(before);
+    }), CASES), LONG);
+
   test("P14 sources with no shipped file give an empty output, and check passes on an empty or absent outDir", () =>
     hegel.test(cleaned((tc) => {
       const n = tc.draw(gs.integers({ minValue: 0, maxValue: 3 }), "omits");

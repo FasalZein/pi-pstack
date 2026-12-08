@@ -252,6 +252,8 @@ export function buildOutput(vendorRoot: string, manifest: Manifest, localDir?: s
   const targets: [string, string][] = [];
   // Omitted upstream paths of every source, case-folded: upstream path -> the omitting entries.
   const omitted = new Map<string, string[]>();
+  // Original upstream paths of files that a copy or transform moves with `to`, case-folded: path -> "<label> -> <to>".
+  const moved = new Map<string, string[]>();
   // Shipped targets by source: what a `shippedBy` link is checked against.
   const shipsBySource = new Map<string, Set<string>>();
   const linked: Linked[] = [];
@@ -279,6 +281,10 @@ export function buildOutput(vendorRoot: string, manifest: Manifest, localDir?: s
       }
       const shippedPath = checkedTarget(path, entry, label);
       if (!shippedPath.startsWith(SHIPPED_PREFIX)) throw new Error(`${label} -> ${shippedPath}: only files under ${SHIPPED_PREFIX} can ship`);
+      if (shippedPath !== path) {
+        const key = foldName(path);
+        moved.set(key, [...(moved.get(key) ?? []), `${label}, which the manifest moves to ${shippedPath}`]);
+      }
       const target = shippedPath.slice(SHIPPED_PREFIX.length);
       targets.push([target, label]);
       shipsBySource.get(name)!.add(shippedPath);
@@ -294,13 +300,16 @@ export function buildOutput(vendorRoot: string, manifest: Manifest, localDir?: s
     if (ships === undefined) throw new Error(`${label}: shippedBy ${shippedBy}, but ${shippedBy} is not a source`);
     if (!ships.has(path)) throw new Error(`${label}: shippedBy ${shippedBy}, but ${shippedBy} does not ship ${path}; decide whether the file may leave skills/`);
   }
-  // A local file adds to the upstream tree; it never replaces an upstream file, shipped (requireDistinctTargets) or omitted.
+  // A local file adds to the upstream tree; it never replaces an upstream file, shipped (requireDistinctTargets), moved
+  // with `to` (its original path) or omitted.
   const local = localDir === undefined ? [] : listInputFiles(localDir, "local");
   for (const path of local) {
     if (!path.startsWith(SHIPPED_PREFIX)) throw new Error(`local/${path}: only files under ${SHIPPED_PREFIX} can ship`);
     const blocking = omitted.get(foldName(path)) ?? [];
     if (blocking.length)
       throw new Error(`local/${path}: ${path} is an upstream file that the manifest omits (${blocking.join(", ")}); a local file cannot ship in its place`);
+    const movedFrom = moved.get(foldName(path)) ?? [];
+    if (movedFrom.length) throw new Error(`local/${path}: ${path} is the original path of ${movedFrom.join("; ")}; a local file cannot ship in its place`);
     const target = path.slice(SHIPPED_PREFIX.length);
     targets.push([target, `local/${path}`]);
     out.set(target, { bytes: readFileSync(join(localDir!, path)), executable: isExecutable(join(localDir!, path)) });
