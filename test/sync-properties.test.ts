@@ -8,13 +8,13 @@
 // Omits sit outside and under skills/, and some are tied with shippedBy to the source that ships the same path. Each
 // mutation of (2) expects its own error, so a check that is removed is caught even when a later step would also throw.
 import { describe, expect, test } from "bun:test";
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, cpSync, existsSync, openSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import type { TestCase } from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { buildOutput, gitBlobSha, runSync, type Entry, type Manifest } from "../scripts/sync.ts";
+import { buildOutput, foldName, gitBlobSha, runSync, type Entry, type Manifest } from "../scripts/sync.ts";
 
 const CASES = { testCases: 100 };
 // A Hegel run is many cases in one bun test; on a loaded machine it outlives bun's default of 5 s per test.
@@ -827,3 +827,246 @@ describe("blind property list (Hegel)", () => {
       expect(run("--check").exitCode).toBe(1);
     }), { testCases: 12 }), LONG);
 });
+
+// ---- The property list of 2026-12-08 (a reviewer who saw scripts/sync.ts and SYNCING.md, not these tests). ----
+// Its findings F1 to F5: every path rule decided "one file on the disk" with a key that folds less than APFS does
+// (`ſ`/`s`, `ß`/`ss`, `ﬁ`/`fi`, the Greek symbol letters, ...), and shippedBy did not fold at all.
+// Pairs of names that a case-insensitive APFS volume treats as one file, beyond the case, normal form and final sigma
+// of P30. Each is [a, b] with a different code point sequence; P53 checks the key against the disk itself.
+const DISK_TWINS = [
+  ["s", "\u017f"], ["ss", "\u00df"], ["SS", "\u1e9e"], ["\u00df", "\u1e9e"], ["fi", "\ufb01"], ["st", "\ufb06"], ["\u03b2", "\u03d0"], ["\u03b8", "\u03d1"],
+  ["\u03c6", "\u03d5"], ["\u03c0", "\u03d6"], ["\u03ba", "\u03f0"], ["\u03c1", "\u03f1"], ["\u03b5", "\u03f5"], ["\u03b9", "\u0345"], ["\u03b9", "\u1fbe"],
+  ["\u0432", "\u1c80"], ["\ua64b", "\u1c88"], ["\u1e61", "\u1e9b"], ["\u00b5", "\u03bc"], ["\u0565\u0582", "\u0587"], ["\u1f00\u03b9", "\u1f80"],
+  ["A", "a"], ["\u00e9", "e\u0301"], ["x\u03c3", "x\u03c2"],
+] as const;
+// Names APFS keeps apart, which a naive upper-then-lower fold would join: the dotless i and the dotted capital I.
+const DISK_APART = [["i", "\u0131"], ["I", "\u0131"], ["i", "\u0130"], ["\u0131", "\u0130"], ["s", "\u00df"], ["\u00e9", "e"]] as const;
+const twin = (tc: TestCase, pairs: readonly (readonly [string, string])[]) => {
+  const [a, b] = tc.draw(gs.sampledFrom(pairs), "pair");
+  return tc.draw(gs.booleans(), "swap") ? [b, a] : [a, b];
+};
+// The pair in a folder name or in a file name.
+const placed = (tc: TestCase, [a, b]: string[]) => (tc.draw(gs.booleans(), "in folder") ? [`skills/${a}/x.md`, `skills/${b}/x.md`] : [`skills/a/${a}.md`, `skills/a/${b}.md`]);
+
+describe("property list of 2026-12-08 (Hegel)", () => {
+  // Entries 1, 2, 3 and F1: the ee8aacd rule holds for every spelling that is one file on the disk.
+  test("P46 a local file at any spelling the disk folds onto the original path of a file moved with `to` is refused", () =>
+    hegel.test(cleaned((tc) => {
+      const [path, localPath] = placed(tc, twin(tc, DISK_TWINS));
+      const action = tc.draw(gs.sampledFrom(["copy", "transform"] as const), "action");
+      const theirs = "up x";
+      const to = "skills/z/moved.md";
+      const entry = action === "copy" ? { ...copyOf(theirs), to } : { action, blob: blob(theirs), to, edits: [{ find: "up", replace: "UP", count: 1 }] };
+      const s = fixture({ src0: { [path]: { body: theirs, entry } } }, { [localPath]: { body: "mine" } });
+      const mode = tc.draw(gs.sampledFrom(["write", "check"] as const), "mode");
+      expect(() => sync(s, mode)).toThrow(/is the original path of src0:.*; a local file cannot ship in its place/);
+      expect(existsSync(s.outDir)).toBe(false);
+    }), CASES), LONG);
+
+  // Entry 2, the other direction: names the disk keeps apart never collide, in any path rule; shippedBy needs the path.
+  test("P47 names the disk keeps apart (dotless i, dotted capital I) are two files for every path rule", () =>
+    hegel.test(cleaned((tc) => {
+      const [a, b] = placed(tc, twin(tc, DISK_APART));
+      const rule = tc.draw(gs.sampledFrom(["moved", "omitted", "targets", "shippedBy"] as const), "rule");
+      if (rule === "shippedBy") {
+        const s = fixture({ src0: { [a]: { body: "0", entry: { action: "omit", blob: blob("0"), reason: "r", shippedBy: "src1" } } }, src1: { [b]: { body: "1" } } });
+        expect(() => sync(s, "write")).toThrow(/shippedBy src1, but src1 does not ship/);
+        return;
+      }
+      const up = rule === "moved" ? { ...copyOf("0"), to: "skills/z/moved.md" } : rule === "omitted" ? { action: "omit", blob: blob("0"), reason: "r" } : copyOf("0");
+      const s = fixture({ src0: { [a]: { body: "0", entry: up } } }, { [b]: { body: "1" } });
+      sync(s, "write");
+      expect(readFileSync(join(s.outDir, b.slice("skills/".length)), "utf8")).toBe("1");
+      expect(() => sync(s, "check")).not.toThrow();
+    }), CASES), LONG);
+
+  // Entry 12 and F2.
+  test("P48 a local file at any spelling the disk folds onto an omitted upstream path is refused", () =>
+    hegel.test(cleaned((tc) => {
+      const [path, localPath] = placed(tc, twin(tc, DISK_TWINS));
+      const tied = tc.draw(gs.booleans(), "shippedBy");
+      const omit = { action: "omit", blob: blob("0"), reason: "r", ...(tied ? { shippedBy: "src1" } : {}) };
+      const s = fixture({ src0: { [path]: { body: "0", entry: omit } }, ...(tied ? { src1: { [path]: { body: "1" } } } : {}) }, { [localPath]: { body: "mine" } });
+      const mode = tc.draw(gs.sampledFrom(["write", "check"] as const), "mode");
+      expect(() => sync(s, mode)).toThrow(/is an upstream file that the manifest omits .*; a local file cannot ship in its place/);
+      expect(existsSync(s.outDir)).toBe(false);
+    }), CASES), LONG);
+
+  // Entry 13 and F3: two outputs never go into one file.
+  test("P49 two targets the disk folds into one file are refused, in one source, two sources, or upstream and local/", () =>
+    hegel.test(cleaned((tc) => {
+      const [a, b] = placed(tc, twin(tc, DISK_TWINS));
+      const how = tc.draw(gs.sampledFrom(["one source", "two sources", "local", "local without to"] as const), "how");
+      const first = { body: "1", entry: { ...copyOf("1"), to: a } };
+      const second = { body: "2", entry: { ...copyOf("2"), to: b } };
+      const s = how === "one source" ? fixture({ src0: { "agents/1.md": first, "agents/2.md": second } })
+        : how === "two sources" ? fixture({ src0: { "agents/1.md": first }, src1: { "agents/2.md": second } })
+        : how === "local" ? fixture({ src0: { "agents/1.md": first } }, { [b]: { body: "2" } })
+        : fixture({ src0: { [a]: { body: "1" } } }, { [b]: { body: "2" } });
+      const mode = tc.draw(gs.sampledFrom(["write", "check"] as const), "mode");
+      expect(() => sync(s, mode)).toThrow(/already ships from/);
+      expect(existsSync(s.outDir)).toBe(false);
+    }), CASES), LONG);
+
+  // Entry 14: a write that succeeds is followed by a passing check, and ships every target as its own file.
+  test("P50 over names drawn from folding letters, a write that succeeds ships every file and the check after it passes", () =>
+    hegel.test(cleaned((tc) => {
+      const name = () => tc.draw(gs.text({ alphabet: tc.draw(gs.sampledFrom(["sS\u017f\u00df\u1e9e", "fi\ufb01", "Ii\u0131\u0130\u0307", "\u03c3\u03c2\u03a3\u03b2\u03d0\u0345\u03b9\u1fbe", "e\u0301\u00e9E"]), "letters"), minSize: 1, maxSize: 2 }), "name");
+      const path = () => (tc.draw(gs.booleans(), "in folder") ? `skills/${name()}/x.md` : `skills/a/${name()}.md`);
+      const [a, b] = [path(), path()];
+      tc.assume(a !== b);
+      const local = tc.draw(gs.booleans(), "local");
+      const first = { "agents/1.md": { body: "1", entry: { ...copyOf("1"), to: a } } };
+      const s = local ? fixture({ src0: first }, { [b]: { body: "2" } }) : fixture({ src0: first, src1: { "agents/2.md": { body: "2", entry: { ...copyOf("2"), to: b } } } });
+      if (errorOf(() => sync(s, "write")) !== "no error") return;
+      expect(errorOf(() => sync(s, "check"))).toBe("no error");
+      expect(readFileSync(join(s.outDir, a.slice(7)), "utf8")).toBe("1");
+      expect(readFileSync(join(s.outDir, b.slice(7)), "utf8")).toBe("2");
+    }), { testCases: 200 }), LONG);
+
+  // Entry 15 and F5: the beneath-a-file check folds like the disk, so buildOutput refuses what staging cannot write.
+  test("P51 a target beneath a file target that the disk folds onto the same name is refused before staging, by write and check", () =>
+    hegel.test(cleaned((tc) => {
+      const [a, b] = twin(tc, DISK_TWINS);
+      const localOne = tc.draw(gs.booleans(), "local inner");
+      const up = (to: string, i: number) => ({ [`agents/${i}.md`]: { body: `${i}`, entry: { ...copyOf(`${i}`), to } } });
+      const s = localOne ? fixture({ src0: up(`skills/n/${a}`, 1) }, { [`skills/n/${b}/g.md`]: { body: "i" } }) : fixture({ src0: { ...up(`skills/n/${a}`, 1), ...up(`skills/n/${b}/g.md`, 2) } });
+      const mode = tc.draw(gs.sampledFrom(["write", "check"] as const), "mode");
+      expect(() => sync(s, mode)).toThrow(/ships beneath the file target/);
+    }), CASES), LONG);
+
+  // Entry 16 and F4: shippedBy uses the same key as every other path rule.
+  test("P52 an omit's shippedBy holds when the named source ships a spelling the disk folds onto the omitted path, and names a real source", () =>
+    hegel.test(cleaned((tc) => {
+      const [path, shipped] = placed(tc, twin(tc, DISK_TWINS));
+      const by = tc.draw(gs.sampledFrom(["src1", "__proto__", "constructor", "toString"]), "shippedBy");
+      const s = fixture({ src0: { [path]: { body: "0", entry: { action: "omit", blob: blob("0"), reason: "r", shippedBy: by } } }, src1: { [shipped]: { body: "1" } } });
+      if (by !== "src1") {
+        expect(() => sync(s, "write")).toThrow(new RegExp(`shippedBy ${by}, but ${by} is not a source`));
+        return;
+      }
+      sync(s, "write");
+      expect(readFileSync(join(s.outDir, shipped.slice(7)), "utf8")).toBe("1");
+      expect(() => sync(s, "check")).not.toThrow();
+    }), CASES), LONG);
+
+  // Entry 4: several sources move one original path; the error names every mover.
+  test("P54 when several sources move one original path, a local file there is refused and the error names each mover", () =>
+    hegel.test(cleaned((tc) => {
+      const [path, localPath] = placed(tc, twin(tc, DISK_TWINS));
+      const t = { action: "transform", blob: blob("up x"), to: "skills/t/two.md", edits: [{ find: "up", replace: "UP", count: 1 }] };
+      const s = fixture({ src0: { [path]: { body: "up x", entry: { ...copyOf("up x"), to: "skills/t/one.md" } } }, src1: { [path]: { body: "up x", entry: t } } }, { [localPath]: { body: "mine" } });
+      const message = errorOf(() => sync(s, tc.draw(gs.sampledFrom(["write", "check"] as const), "mode")));
+      expect(message).toContain("src0:" + path);
+      expect(message).toContain("src1:" + path);
+      expect(message).toMatch(/a local file cannot ship in its place/);
+    }), CASES), LONG);
+
+  // Entry 5: `to` equal to the path is no move, but a local file there still collides; `to` in another spelling is a move.
+  test("P55 a local file at a path whose `to` is that path, or a spelling the disk folds onto it, is refused", () =>
+    hegel.test(cleaned((tc) => {
+      const [path, to] = tc.draw(gs.booleans(), "same") ? ["skills/a/x.md", "skills/a/x.md"] : placed(tc, twin(tc, DISK_TWINS));
+      const localAt = tc.draw(gs.sampledFrom([path, to]), "local at");
+      const s = fixture({ src0: { [path]: { body: "up", entry: { ...copyOf("up"), to } } } }, { [localAt]: { body: "mine" } });
+      expect(() => sync(s, "write")).toThrow(/already ships from|is the original path of/);
+      expect(existsSync(s.outDir)).toBe(false);
+    }), CASES), LONG);
+
+  // Entry 6: a swap in one source and a chain across sources both ship, and no local file stands at an original path.
+  test("P56 a swap or a chain of `to` moves ships every file at its target, and refuses a local file at any original path", () =>
+    hegel.test(cleaned((tc) => {
+      const chain = tc.draw(gs.booleans(), "chain");
+      const [p, q, r] = ["skills/a/p.md", "skills/a/q.md", "skills/a/r.md"];
+      const s = chain
+        ? fixture({ src0: { [p]: { body: "P", entry: { ...copyOf("P"), to: q } } }, src1: { [q]: { body: "Q", entry: { ...copyOf("Q"), to: r } } } })
+        : fixture({ src0: { [p]: { body: "P", entry: { ...copyOf("P"), to: q } }, [q]: { body: "Q", entry: { ...copyOf("Q"), to: p } } } });
+      sync(s, "write");
+      expect(readFileSync(join(s.outDir, "a/q.md"), "utf8")).toBe("P");
+      expect(readFileSync(join(s.outDir, chain ? "a/r.md" : "a/p.md"), "utf8")).toBe("Q");
+      const at = tc.draw(gs.sampledFrom(chain ? [p, q, "skills/A/P.md"] : [p, q, "skills/A/Q.md"]), "local at");
+      putRaw(join(s.localDir, at), "mine");
+      expect(() => sync(s, "write")).toThrow(/is the original path of|already ships from/);
+    }), CASES), LONG);
+
+  // Entry 9: the moved-path rule blocks only local/ files; another source ships there, and a near path ships.
+  test("P57 another source may ship at a moved original path, and a local file next to it ships unchanged", () =>
+    hegel.test(cleaned((tc) => {
+      const [path, near] = tc.draw(gs.sampledFrom([["skills/a/x.md", "skills/a/y.md"], ["skills/a/x.md", "skills/a/x.md.bak"], ["skills/a/s.md", "skills/a/\u00df.md"], ["skills/a/i.md", "skills/a/\u0131.md"]] as const), "paths");
+      const s = fixture({ src0: { [path]: { body: "A", entry: { ...copyOf("A"), to: "skills/z/a.md" } } }, src1: { [path]: { body: "B" } } }, { [near]: { body: "L" } });
+      sync(s, "write");
+      expect(readFileSync(join(s.outDir, path.slice(7)), "utf8")).toBe("B");
+      expect(readFileSync(join(s.outDir, near.slice(7)), "utf8")).toBe("L");
+      expect(readFileSync(join(s.outDir, "z/a.md"), "utf8")).toBe("A");
+    }), CASES), LONG);
+
+  // Entries 8 and 19: a `to` that is not one canonical path under skills/ is refused, and a refused write creates no
+  // outDir and no missing parent of it.
+  test("P58 a `to` that is not one canonical relative path under skills/ is refused, and the refused write creates no folder", () =>
+    hegel.test(cleaned((tc) => {
+      const to = tc.draw(gs.sampledFrom(["", "skills/", "skills//a.md", "./skills/a.md", "skills/../x.md", "skills/a\\b.md", "skills/\ud800.md", "skills", null, 5, ["skills/a.md"]] as unknown[]), "to");
+      const s = fixture({ src0: { "agents/a.md": { body: "a", entry: { ...copyOf("a"), to } } } });
+      const outDir = join(s.root, "missing/parent/skills");
+      expect(errorOf(() => runSync({ vendorRoot: s.vendorRoot, localDir: s.localDir, manifest: s.manifest, outDir, mode: "write" }))).toMatch(/^src0:agents\/a\.md(?:: `to` must be a canonical relative path| -> .*: only files under skills\/ can ship)/);
+      expect(existsSync(join(s.root, "missing"))).toBe(false);
+    }), CASES), LONG);
+});
+
+// P53: the key against the disk itself. Two names get one foldName exactly when the disk treats them as one file.
+// The names are each code point of the cased scripts the reviewer scanned (Latin, IPA, Greek, Cyrillic, Armenian,
+// Georgian, Cherokee, Glagolitic, Coptic, letterlike and Roman numerals, circled letters, ligatures, fullwidth, and the
+// cased scripts beyond the BMP: Deseret, Osage, Old Hungarian, Warang Citi, Medefaidrin, Adlam), with their upper,
+// lower and folded spellings, so multi-letter folds such as ß/ss meet. A name the disk refuses (a code point its
+// Unicode table does not know) is left out. The disk is the oracle, so this runs only on a folding volume.
+const FOLD_PROBE = (() => {
+  const dir = mkdtempSync(join(tmpdir(), "pstack-fold-probe-"));
+  try {
+    writeFileSync(join(dir, "probe-\u00e9"), "");
+    return existsSync(join(dir, "PROBE-E\u0301"));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+})();
+const SCANNED: [number, number][] = [
+  [0x41, 0x2af], [0x345, 0x345], [0x370, 0x58f], [0x10a0, 0x10ff], [0x13a0, 0x13ff], [0x1c80, 0x1cbf], [0x1e00, 0x1fff], [0x2100, 0x218f], [0x24b6, 0x24e9],
+  [0x2c00, 0x2d2f], [0xa640, 0xa69f], [0xa720, 0xa7ff], [0xab30, 0xabbf], [0xfb00, 0xfb4f], [0xff00, 0xffef], [0x10400, 0x1044f], [0x104b0, 0x104ff],
+  [0x10c80, 0x10cff], [0x118a0, 0x118ff], [0x16e40, 0x16e9f], [0x1e900, 0x1e95f],
+];
+test.skipIf(!FOLD_PROBE)(
+  FOLD_PROBE ? "P53 two names get the same foldName exactly when the disk treats them as one file"
+    : "P53 skipped: the temporary folder's volume keeps case or Unicode normal form apart, so it cannot serve as the oracle for foldName",
+  () => {
+    const names = new Set<string>();
+    for (const [lo, hi] of SCANNED)
+      for (let c = lo; c <= hi; c++) {
+        const s = String.fromCodePoint(c);
+        for (const v of [s, s.toUpperCase(), s.toLowerCase(), s.toUpperCase().toLowerCase(), foldName(s)]) names.add(v);
+      }
+    const dir = mkdtempSync(join(tmpdir(), "pstack-fold-scan-"));
+    made.push(dir);
+    try {
+      const byFile = new Map<number, string[]>();
+      for (const n of names) {
+        const file = join(dir, "n" + n);
+        try {
+          closeSync(openSync(file, "wx"));
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code !== "EEXIST") continue;
+        }
+        const ino = statSync(file).ino;
+        byFile.set(ino, [...(byFile.get(ino) ?? []), n]);
+      }
+      const hex = (n: string) => [...n].map((c) => c.codePointAt(0)!.toString(16)).join("+");
+      const byKey = new Map<string, string[]>();
+      for (const ns of byFile.values()) for (const n of ns) byKey.set(foldName(n), [...(byKey.get(foldName(n)) ?? []), n]);
+      const fileOf = new Map([...byFile].flatMap(([ino, ns]) => ns.map((n) => [n, ino] as const)));
+      const oneFileTwoKeys = [...byFile.values()].filter((ns) => new Set(ns.map(foldName)).size > 1).map((ns) => ns.map(hex).join("="));
+      const oneKeyTwoFiles = [...byKey.values()].filter((ns) => new Set(ns.map((n) => fileOf.get(n))).size > 1).map((ns) => ns.map(hex).join("~"));
+      expect(byFile.size).toBeGreaterThan(2000);
+      expect({ oneFileTwoKeys, oneKeyTwoFiles }).toEqual({ oneFileTwoKeys: [], oneKeyTwoFiles: [] });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+  LONG,
+);
+

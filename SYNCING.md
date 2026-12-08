@@ -46,7 +46,7 @@ The importer stops before it writes anything when (a write that fails while stag
 - an edit `find` occurs a different number of times than its `count`;
 - an edit `find` is the whole file (whole-file rewrites lost behavior in aaalexliu/pstack-pi `0a6f170`; use narrow anchors);
 - a `copy` or `transform` entry ships outside `skills/` (its `to`, or its upstream path without `to`), or its `to` holds a backslash;
-- two entries ship to the same path, also when the paths differ only in case, in Unicode normal form (NFC against NFD) or in the final sigma;
+- two entries ship to the same path, or one ships beneath another's file, also when the paths are one file on a case-insensitive APFS disk: they differ only in case under full Unicode case folding (`ß` against `ss`, `ſ` against `s`, `ﬁ` against `fi`, the final sigma), or in Unicode normal form (NFC against NFD). The dotless `ı` and the dotted `İ` stay apart from `i`, as on the disk. Every path rule below (local files, omitted and moved paths, `shippedBy`) compares paths the same way (`foldName` in `scripts/sync.ts`);
 - a file under `local/` lies outside `local/skills/`, ships to the path of an upstream file (shipped, omitted, or the original path of a file moved with `to`), or is a symlink;
 - `shippedBy` is set on an entry that is not `omit`, names its own source or no source, or names a source that does not ship `skills/<path>`.
 

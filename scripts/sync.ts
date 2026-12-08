@@ -161,12 +161,17 @@ function checkedTarget(path: string, entry: Entry, label: string): string {
 }
 
 /**
- * The key under which two names are one file on a case-insensitive, normalization-insensitive volume (APFS, HFS+):
- * one Unicode normal form, lower case, and the final sigma folded with the other sigma.
+ * The key under which two names are one file on a case-insensitive, normalization-insensitive APFS volume, used by
+ * every path rule (distinct targets, omitted and moved paths, shippedBy). The name in NFD, each code point folded as
+ * lower, upper, then lower case (full case folding: `ß`, `ẞ` and `ss` meet, as do `ſ` and `s`, `ﬁ` and `fi`, `ς`
+ * and `σ`, `ϐ` and `β`), then NFD again. The dotless i stays itself: APFS keeps `ı` apart from `i`, and the
+ * dotted capital I (NFD `I` and U+0307) folds to `i` with its dot, apart from `i`. A test compares this key with
+ * the disk over the cased scripts; HFS+ folds differently and was not checked.
  */
-const foldName = (path: string) => path.normalize("NFD").toLowerCase().replaceAll("ς", "σ");
+export const foldName = (path: string) =>
+  Array.from(path.normalize("NFD"), (c) => (c === "ı" ? c : c.toLowerCase().toUpperCase().toLowerCase())).join("").normalize("NFD");
 
-/** Folded keys catch two targets that are one file on a case-insensitive volume. */
+/** Folded keys catch two targets that are one file on a case-insensitive volume, also a file beneath another's file. */
 function requireDistinctTargets(targets: [target: string, source: string][]): void {
   const folded = new Map<string, string>();
   for (const [target, source] of targets) {
@@ -250,11 +255,11 @@ type Linked = { label: string; path: string; source: string; shippedBy: string }
 export function buildOutput(vendorRoot: string, manifest: Manifest, localDir?: string): Map<string, OutputFile> {
   const out = new Map<string, OutputFile>();
   const targets: [string, string][] = [];
-  // Omitted upstream paths of every source, case-folded: upstream path -> the omitting entries.
+  // Omitted upstream paths of every source, by foldName: upstream path -> the omitting entries.
   const omitted = new Map<string, string[]>();
-  // Original upstream paths of files that a copy or transform moves with `to`, case-folded: path -> "<label> -> <to>".
+  // Original upstream paths of files that a copy or transform moves with `to`, by foldName: path -> "<label> -> <to>".
   const moved = new Map<string, string[]>();
-  // Shipped targets by source: what a `shippedBy` link is checked against.
+  // Shipped targets by source, by foldName: what a `shippedBy` link is checked against.
   const shipsBySource = new Map<string, Set<string>>();
   const linked: Linked[] = [];
   const names = checkedSources(vendorRoot, manifest);
@@ -287,7 +292,7 @@ export function buildOutput(vendorRoot: string, manifest: Manifest, localDir?: s
       }
       const target = shippedPath.slice(SHIPPED_PREFIX.length);
       targets.push([target, label]);
-      shipsBySource.get(name)!.add(shippedPath);
+      shipsBySource.get(name)!.add(foldName(shippedPath));
       out.set(target, {
         bytes: entry.action === "copy" ? bytes : Buffer.from(applyEdits(label, bytes, entry.edits)),
         executable: isExecutable(join(vendorDir, path)),
@@ -298,7 +303,7 @@ export function buildOutput(vendorRoot: string, manifest: Manifest, localDir?: s
   for (const { label, path, shippedBy } of linked) {
     const ships = shipsBySource.get(shippedBy);
     if (ships === undefined) throw new Error(`${label}: shippedBy ${shippedBy}, but ${shippedBy} is not a source`);
-    if (!ships.has(path)) throw new Error(`${label}: shippedBy ${shippedBy}, but ${shippedBy} does not ship ${path}; decide whether the file may leave skills/`);
+    if (!ships.has(foldName(path))) throw new Error(`${label}: shippedBy ${shippedBy}, but ${shippedBy} does not ship ${path}; decide whether the file may leave skills/`);
   }
   // A local file adds to the upstream tree; it never replaces an upstream file, shipped (requireDistinctTargets), moved
   // with `to` (its original path) or omitted.
